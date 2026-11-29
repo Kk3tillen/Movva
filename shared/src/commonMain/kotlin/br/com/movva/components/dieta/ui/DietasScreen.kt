@@ -41,7 +41,6 @@ import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.TotaisRefeicao
 import br.com.movva.core.theme.MovvaTheme
 import br.com.movva.core.ui.BotaoPrincipal
-import br.com.movva.core.util.dataDeHojeIso
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.math.roundToInt
@@ -59,6 +58,12 @@ fun DietasScreen(
 
     LaunchedEffect(Unit) { viewModel.carregarDietas() }
 
+    LaunchedEffect(viewModel) {
+        viewModel.mensagens.collect { texto ->
+            snackbarHostState.showSnackbar(texto)
+        }
+    }
+
     val escopo = rememberCoroutineScope()
     LaunchedEffect(mensagem) {
         if (mensagem != null) {
@@ -72,7 +77,8 @@ fun DietasScreen(
         snackbarHostState = snackbarHostState,
         onRegistrarClick = onRegistrarClick,
         onDietaClick = onDietaClick,
-        onMarcarFeita = viewModel::onMarcarFeita,
+        onAlternarSelecao = viewModel::onAlternarSelecao,
+        onFinalizarDieta = viewModel::onFinalizarDieta,
         onTentarNovamente = viewModel::carregarDietas,
     )
 }
@@ -84,22 +90,43 @@ fun DietasContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onRegistrarClick: () -> Unit = {},
     onDietaClick: (Dieta) -> Unit = {},
-    onMarcarFeita: (Dieta) -> Unit = {},
+    onAlternarSelecao: (String) -> Unit = {},
+    onFinalizarDieta: () -> Unit = {},
     onTentarNovamente: () -> Unit = {},
-    hoje: String = dataDeHojeIso(),
 ) {
     val colors = MaterialTheme.colorScheme
+    val dados = state as? DietasUiState.Dados
+    val temSelecionadas = dados?.selecionadas?.isNotEmpty() == true
 
     Scaffold(
         modifier = modifier,
         containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            BotaoPrincipal(
-                texto = "Registrar refeição",
-                onClick = onRegistrarClick,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (temSelecionadas) {
+                    val textoBotao = if (dados.dietaSeguidaHoje) {
+                        "Atualizar dieta de hoje 🔥"
+                    } else {
+                        "Finalizar dieta de hoje 🔥"
+                    }
+                    BotaoPrincipal(
+                        texto = textoBotao,
+                        onClick = onFinalizarDieta,
+                        habilitado = !dados.finalizando,
+                        carregando = dados.finalizando,
+                    )
+                }
+                BotaoPrincipal(
+                    texto = "Registrar refeição",
+                    onClick = onRegistrarClick,
+                )
+            }
         },
     ) { padding ->
         Column(
@@ -122,13 +149,13 @@ fun DietasContent(
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                (state as? DietasUiState.Dados)?.let { dados ->
-                    val totalHoje = dados.dietas
-                        .filter { it.feitaHoje }
+                dados?.let { d ->
+                    val totalHoje = d.dietas
+                        .filter { it.id in d.selecionadas || d.dietaSeguidaHoje }
                         .fold(TotaisRefeicao()) { acc, dieta -> acc + dieta.totais }
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Hoje: ${totalHoje.kcal.roundToInt()} kcal · " +
+                        text = "Total selecionado: ${totalHoje.kcal.roundToInt()} kcal · " +
                             "P ${totalHoje.proteinaG.roundToInt()}g · " +
                             "C ${totalHoje.carboG.roundToInt()}g · " +
                             "G ${totalHoje.gorduraG.roundToInt()}g",
@@ -172,10 +199,12 @@ fun DietasContent(
                             contentPadding = PaddingValues(vertical = 16.dp),
                         ) {
                             items(state.dietas, key = { it.id }) { dieta ->
+                                val isConcluida = dieta.feitaHoje || (state.dietaSeguidaHoje && state.dietas.none { it.feitaHoje })
+                                val isSelecionada = dieta.id in state.selecionadas
                                 DietaItem(
-                                    dieta = dieta,
-                                    hoje = hoje,
-                                    onMarcarFeita = { onMarcarFeita(dieta) },
+                                    dieta = if (isConcluida != dieta.feitaHoje) dieta.copy(feitaHoje = isConcluida) else dieta,
+                                    selecionada = isSelecionada,
+                                    onAlternarSelecao = { onAlternarSelecao(dieta.id) },
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable { onDietaClick(dieta) },
@@ -215,14 +244,12 @@ private fun DietasPreviewComItens() {
     MovvaTheme {
         DietasContent(
             state = DietasUiState.Dados(
-                listOf(
+                dietas = listOf(
                     Dieta(
                         id = "1",
                         tipoRefeicao = "Almoço",
                         descricao = "Arroz branco cozido, Peito de frango grelhado",
                         data = "2026-10-16",
-                        feitaHoje = true,
-                        ultimaVezFeita = "2026-10-16",
                         itens = listOf(arroz.item(1.0, arroz.porcoes.first()), frango.item(120.0, null)),
                     ),
                     Dieta(
@@ -232,8 +259,8 @@ private fun DietasPreviewComItens() {
                         data = "2026-10-08",
                     ),
                 ),
+                selecionadas = setOf("1"),
             ),
-            hoje = "2026-10-16",
         )
     }
 }

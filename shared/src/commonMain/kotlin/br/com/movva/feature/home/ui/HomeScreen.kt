@@ -2,177 +2,264 @@ package br.com.movva.feature.home.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FitnessCenter
-import androidx.compose.material.icons.outlined.RiceBowl
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.movva.core.theme.MovvaTheme
 import br.com.movva.core.theme.VerdeConcluido
-import br.com.movva.core.ui.BotaoPrincipal
-import br.com.movva.core.ui.Selo
+import br.com.movva.feature.checkin.domain.CheckIn
 import br.com.movva.feature.checkin.ui.CheckInUiState
 import br.com.movva.feature.checkin.ui.StreakHeader
+import br.com.movva.feature.home.domain.montarCalendarioMes
 import org.koin.compose.viewmodel.koinViewModel
-import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
-    viewModel: HomeViewModel = koinViewModel(),
-    onIrParaTreinos: () -> Unit = {},
+    onIrParaTreino: () -> Unit = {},
     onIrParaDieta: () -> Unit = {},
+    viewModel: HomeViewModel = koinViewModel(),
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        viewModel.carregar()
+    }
 
-    // recarrega sempre que a aba Início volta a aparecer (ex: depois de finalizar um treino)
-    LaunchedEffect(Unit) { viewModel.carregar() }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     HomeContent(
         state = state,
-        onIrParaTreinos = onIrParaTreinos,
+        onIrParaTreino = onIrParaTreino,
         onIrParaDieta = onIrParaDieta,
+        onMesAnterior = viewModel::mesAnterior,
+        onProximoMes = viewModel::proximoMes,
         onTentarNovamente = viewModel::carregar,
+        onRecarregarCalendario = viewModel::recarregarCalendario,
     )
 }
 
 @Composable
 fun HomeContent(
     state: HomeUiState,
-    onIrParaTreinos: () -> Unit = {},
+    onIrParaTreino: () -> Unit = {},
     onIrParaDieta: () -> Unit = {},
+    onMesAnterior: () -> Unit = {},
+    onProximoMes: () -> Unit = {},
     onTentarNovamente: () -> Unit = {},
+    onRecarregarCalendario: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
 
-    Scaffold(containerColor = colors.background) { padding ->
-        Column(
+    Scaffold(
+        modifier = modifier,
+        containerColor = colors.background,
+    ) { padding ->
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Text(
-                text = "Início",
-                color = colors.onBackground,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
+            val ehTelaLarga = maxWidth >= 600.dp
 
             when (state) {
-                is HomeUiState.Carregando -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.semantics { contentDescription = "Carregando início" }
-                    )
-                }
-
-                is HomeUiState.Erro -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = state.mensagem, color = colors.error, fontSize = 14.sp)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        TextButton(onClick = onTentarNovamente) { Text("Tentar novamente") }
+                is HomeUiState.Carregando -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = colors.primary,
+                            modifier = Modifier.semantics { contentDescription = "Carregando início" },
+                        )
                     }
                 }
 
-                is HomeUiState.Vazio -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    StreakHeader(state = CheckInUiState.Vazio(state.nomeUsuario))
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Text(
-                        text = "Nenhuma atividade registrada ainda. Comece por um treino ou uma refeição hoje.",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 14.sp,
-                    )
-                    Spacer(modifier = Modifier.height(20.dp))
-                    AcoesRapidas(onIrParaTreinos = onIrParaTreinos, onIrParaDieta = onIrParaDieta)
+                is HomeUiState.Erro -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = state.mensagem,
+                            color = colors.error,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = onTentarNovamente,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Tentar novamente")
+                        }
+                    }
                 }
 
-                is HomeUiState.Sucesso -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                is HomeUiState.Vazio -> {
                     val streakState = if (state.streakDias == 0) {
-                        CheckInUiState.Vazio(state.nomeUsuario)
+                        CheckInUiState.Vazio(nomeUsuario = state.nomeUsuario)
                     } else {
-                        CheckInUiState.Sucesso(state.nomeUsuario, state.streakDias)
+                        CheckInUiState.Sucesso(nomeUsuario = state.nomeUsuario, streakDias = state.streakDias)
                     }
-                    StreakHeader(state = streakState)
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 720.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        item {
+                            StreakHeader(state = streakState)
+                        }
+                        state.avisoCache?.let { aviso ->
+                            item { AvisoHomeBanner(aviso) }
+                        }
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.surfaceVariant, RoundedCornerShape(16.dp))
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = "Você ainda não tem registros hoje",
+                                    color = colors.onBackground,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Registre um treino ou refeição para iniciar sua sequência!",
+                                    color = colors.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                BotoesAtalhoHome(
+                                    onIrParaTreino = onIrParaTreino,
+                                    onIrParaDieta = onIrParaDieta,
+                                )
+                            }
+                        }
+                        item {
+                            CalendarioFrequenciaCard(
+                                state = state.calendario,
+                                onMesAnterior = onMesAnterior,
+                                onProximoMes = onProximoMes,
+                                onTentarNovamente = onRecarregarCalendario,
+                            )
+                        }
+                    }
+                }
 
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Text(
-                        text = "Hoje",
-                        color = colors.onBackground,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    CardResumoDia(
-                        icone = Icons.Outlined.FitnessCenter,
-                        titulo = "Treino",
-                        feito = state.treinoFeitoHoje,
-                        subtitulo = if (state.treinoFeitoHoje) "Feito hoje" else "Ainda não treinou hoje",
-                        onClick = onIrParaTreinos,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    CardResumoDia(
-                        icone = Icons.Outlined.RiceBowl,
-                        titulo = "Dieta",
-                        feito = state.dietaSeguidaHoje,
-                        subtitulo = if (state.kcalHoje > 0) {
-                            "${state.kcalHoje.roundToInt()} kcal hoje"
-                        } else {
-                            "Nenhuma refeição registrada hoje"
-                        },
-                        onClick = onIrParaDieta,
-                    )
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    AcoesRapidas(onIrParaTreinos = onIrParaTreinos, onIrParaDieta = onIrParaDieta)
+                is HomeUiState.Sucesso -> {
+                    val streakState = if (state.streakDias == 0) {
+                        CheckInUiState.Vazio(nomeUsuario = state.nomeUsuario)
+                    } else {
+                        CheckInUiState.Sucesso(nomeUsuario = state.nomeUsuario, streakDias = state.streakDias)
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 720.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        item {
+                            StreakHeader(state = streakState)
+                        }
+                        state.avisoCache?.let { aviso ->
+                            item { AvisoHomeBanner(aviso) }
+                        }
+                        item {
+                            Text(
+                                text = "Hoje",
+                                color = colors.onBackground,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        item {
+                            if (ehTelaLarga) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    CardTreinoHoje(
+                                        resumo = state.treinoHoje,
+                                        onIrParaTreino = onIrParaTreino,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    CardDietaHoje(
+                                        resumo = state.dietaHoje,
+                                        onIrParaDieta = onIrParaDieta,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    CardTreinoHoje(
+                                        resumo = state.treinoHoje,
+                                        onIrParaTreino = onIrParaTreino,
+                                    )
+                                    CardDietaHoje(
+                                        resumo = state.dietaHoje,
+                                        onIrParaDieta = onIrParaDieta,
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            CalendarioFrequenciaCard(
+                                state = state.calendario,
+                                onMesAnterior = onMesAnterior,
+                                onProximoMes = onProximoMes,
+                                onTentarNovamente = onRecarregarCalendario,
+                            )
+                        }
+                        item {
+                            BotoesAtalhoHome(
+                                onIrParaTreino = onIrParaTreino,
+                                onIrParaDieta = onIrParaDieta,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -180,93 +267,132 @@ fun HomeContent(
 }
 
 @Composable
-private fun AcoesRapidas(
-    onIrParaTreinos: () -> Unit,
+private fun BotoesAtalhoHome(
+    onIrParaTreino: () -> Unit,
     onIrParaDieta: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Text(
-        text = "Ações rápidas",
-        color = colors.onBackground,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold,
-    )
-    Spacer(modifier = Modifier.height(12.dp))
-    BotaoPrincipal(texto = "Adicionar treino", onClick = onIrParaTreinos)
-    Spacer(modifier = Modifier.height(12.dp))
-    BotaoPrincipal(texto = "Registrar refeição", onClick = onIrParaDieta)
-}
-
-@Composable
-private fun CardResumoDia(
-    icone: ImageVector,
-    titulo: String,
-    feito: Boolean,
-    subtitulo: String,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
 
     Row(
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(shape)
+                .background(colors.primary)
+                .clickable(onClick = onIrParaTreino)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = "+ Registrar treino",
+                color = colors.onPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(shape)
+                .background(VerdeConcluido.copy(alpha = 0.22f))
+                .clickable(onClick = onIrParaDieta)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = "+ Registrar refeição",
+                color = VerdeConcluido,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AvisoHomeBanner(aviso: String) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text = aviso,
+        color = colors.onSurfaceVariant,
+        fontSize = 12.sp,
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceVariant, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(16.dp),
-    ) {
-        Icon(
-            imageVector = icone,
-            contentDescription = null,
-            tint = if (feito) VerdeConcluido else colors.onSurfaceVariant,
-            modifier = Modifier.size(28.dp),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = titulo,
-                color = colors.onBackground,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(text = subtitulo, color = colors.onSurfaceVariant, fontSize = 13.sp)
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        if (feito) {
-            Selo(texto = "✓ Feito", cor = VerdeConcluido)
-        } else {
-            Selo(texto = "Pendente", cor = colors.primary)
-        }
-    }
+            .background(colors.outline.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }
 
 @Preview
 @Composable
-private fun HomePreviewCarregando() {
-    MovvaTheme {
-        HomeContent(state = HomeUiState.Carregando)
-    }
-}
-
-@Preview
-@Composable
-private fun HomePreviewVazio() {
-    MovvaTheme {
-        HomeContent(state = HomeUiState.Vazio(nomeUsuario = "Ana"))
-    }
-}
-
-@Preview
-@Composable
-private fun HomePreviewDiaCompleto() {
+private fun HomeSucessoPreview() {
+    val calendario = montarCalendarioMes(
+        ano = 2026,
+        mes = 10,
+        hojeIso = "2026-10-16",
+        checkIns = listOf(
+            CheckIn("2026-10-14", treinoFeito = true, dietaSeguida = true),
+            CheckIn("2026-10-15", treinoFeito = true, dietaSeguida = false),
+            CheckIn("2026-10-16", treinoFeito = false, dietaSeguida = true),
+        ),
+    )
     MovvaTheme {
         HomeContent(
             state = HomeUiState.Sucesso(
                 nomeUsuario = "Ana",
                 streakDias = 12,
-                treinoFeitoHoje = true,
-                dietaSeguidaHoje = true,
-                kcalHoje = 1450.0,
+                treinoHoje = TreinoHojeResumo(feitoHoje = false),
+                dietaHoje = DietaHojeResumo(
+                    dietaSeguidaHoje = true,
+                    refeicoesFeitas = 3,
+                    totalRefeicoes = 4,
+                    kcalFeitas = 1450,
+                    kcalTotal = 2100,
+                ),
+                calendario = CalendarioUiState.Sucesso(calendario),
+            ),
+        )
+    }
+}
+
+@Preview(widthDp = 840, heightDp = 900)
+@Composable
+private fun HomeTabletPreview() {
+    val calendario = montarCalendarioMes(
+        ano = 2026,
+        mes = 10,
+        hojeIso = "2026-10-16",
+        checkIns = listOf(
+            CheckIn("2026-10-16", treinoFeito = true, dietaSeguida = true),
+        ),
+    )
+    MovvaTheme {
+        HomeContent(
+            state = HomeUiState.Sucesso(
+                nomeUsuario = "Ana",
+                streakDias = 12,
+                treinoHoje = TreinoHojeResumo(
+                    feitoHoje = true,
+                    nomesTreinos = listOf("Perna e glúteos"),
+                ),
+                dietaHoje = DietaHojeResumo(
+                    dietaSeguidaHoje = true,
+                    refeicoesFeitas = 4,
+                    totalRefeicoes = 4,
+                    kcalFeitas = 2100,
+                    kcalTotal = 2100,
+                ),
+                calendario = CalendarioUiState.Sucesso(calendario),
             ),
         )
     }
@@ -274,8 +400,36 @@ private fun HomePreviewDiaCompleto() {
 
 @Preview
 @Composable
-private fun HomePreviewErro() {
+private fun HomeVazioPreview() {
+    val calendario = montarCalendarioMes(
+        ano = 2026,
+        mes = 10,
+        hojeIso = "2026-10-16",
+        checkIns = emptyList(),
+    )
     MovvaTheme {
-        HomeContent(state = HomeUiState.Erro("Não foi possível carregar o resumo de hoje"))
+        HomeContent(
+            state = HomeUiState.Vazio(
+                nomeUsuario = "Ana",
+                streakDias = 0,
+                calendario = CalendarioUiState.Vazio(calendario),
+            ),
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun HomeCarregandoPreview() {
+    MovvaTheme {
+        HomeContent(state = HomeUiState.Carregando)
+    }
+}
+
+@Preview
+@Composable
+private fun HomeErroPreview() {
+    MovvaTheme {
+        HomeContent(state = HomeUiState.Erro("Não foi possível carregar os dados."))
     }
 }

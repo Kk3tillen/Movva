@@ -34,7 +34,16 @@ class DietaRepositoryImpl(
         try {
             enviarPendentes(userId)
             val remotas = remoteDataSource.getDietas(userId)
-            remotas.forEach { localDataSource.salvar(userId, it, sincronizado = true) }
+            remotas.forEach { dieta ->
+                localDataSource.salvar(userId, dieta, sincronizado = true)
+                dieta.ultimaVezFeita?.let { dataFeita ->
+                    localDataSource.salvarFeita(
+                        userId,
+                        RefeicaoFeita(dietaId = dieta.id, data = dataFeita, feita = true),
+                        sincronizado = true,
+                    )
+                }
+            }
             emit(DietasResultado.Sucesso(dietasComFeitas(userId)))
         } catch (e: CancellationException) {
             throw e
@@ -60,11 +69,12 @@ class DietaRepositoryImpl(
         localDataSource.salvarFeita(userId, marcacao, sincronizado = false)
 
         try {
-            enviarFeitasPendentes(userId)
+            remoteDataSource.marcarUltimaVezFeita(dietaId, if (feita) marcacao.data else null)
+            localDataSource.marcarFeitaSincronizada(dietaId, marcacao.data)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("REFEICAO_FEITA_SYNC_ERRO: ${e.message}")
+            println("DIETA_FEITA_SYNC_ERRO: ${e.message}")
         }
 
         if (feita) checkInRepository.marcarDietaSeguida(marcacao.data).getOrThrow()
@@ -132,22 +142,12 @@ class DietaRepositoryImpl(
             remoteDataSource.upsert(userId, dieta)
             localDataSource.marcarSincronizado(dieta.id)
         }
-        try {
-            enviarFeitasPendentes(userId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("REFEICAO_FEITA_SYNC_ERRO: ${e.message}")
+        localDataSource.getFeitasNaoSincronizadas(userId).forEach { marcacao ->
+            remoteDataSource.marcarUltimaVezFeita(
+                marcacao.dietaId,
+                if (marcacao.feita) marcacao.data else null,
+            )
+            localDataSource.marcarFeitaSincronizada(marcacao.dietaId, marcacao.data)
         }
-    }
-
-    private suspend fun enviarFeitasPendentes(userId: String) {
-        val dietasPendentes = localDataSource.getNaoSincronizados(userId).map { it.id }.toSet()
-        localDataSource.getFeitasNaoSincronizadas(userId)
-            .filter { it.dietaId !in dietasPendentes }
-            .forEach { marcacao ->
-                remoteDataSource.upsertFeita(userId, marcacao)
-                localDataSource.marcarFeitaSincronizada(marcacao.dietaId, marcacao.data)
-            }
     }
 }

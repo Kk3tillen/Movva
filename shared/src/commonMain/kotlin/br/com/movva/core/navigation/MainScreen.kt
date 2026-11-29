@@ -41,7 +41,7 @@ fun MainScreen(onLogout: () -> Unit) {
         Box(modifier = Modifier.padding(innerPadding)) {
             when (abaAtual) {
                 Aba.INICIO -> HomeScreen(
-                    onIrParaTreinos = { abaAtual = Aba.TREINOS },
+                    onIrParaTreino = { abaAtual = Aba.TREINOS },
                     onIrParaDieta = { abaAtual = Aba.DIETAS },
                 )
                 Aba.TREINOS -> TreinosTab()

@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 interface DietaRemoteDataSource {
     suspend fun upsert(userId: String, dieta: Dieta)
     suspend fun getDietas(userId: String): List<Dieta>
-    suspend fun upsertFeita(userId: String, marcacao: RefeicaoFeita)
+    suspend fun marcarUltimaVezFeita(dietaId: String, data: String?)
 }
 
 class DietaRemoteDataSourceImpl(
@@ -26,7 +26,8 @@ class DietaRemoteDataSourceImpl(
                 tipoRefeicao = dieta.tipoRefeicao,
                 descricao = dieta.descricao,
                 data = dieta.data,
-                itens = dieta.itens.map { it.toDto() }
+                itens = dieta.itens.map { it.toDto() },
+                ultimaVezFeita = dieta.ultimaVezFeita,
             )
         )
     }
@@ -44,30 +45,23 @@ class DietaRemoteDataSourceImpl(
                     tipoRefeicao = it.tipoRefeicao,
                     descricao = it.descricao,
                     data = it.data,
-                    itens = it.itens.map { item -> item.toDomain() }
+                    itens = it.itens.map { item -> item.toDomain() },
+                    ultimaVezFeita = it.ultimaVezFeita,
                 )
             }
 
-    override suspend fun upsertFeita(userId: String, marcacao: RefeicaoFeita) {
-        supabaseClient.from("dieta_refeicoes_feitas").upsert(
-            RefeicaoFeitaDto(
-                dietaId = marcacao.dietaId,
-                usuarioId = userId,
-                data = marcacao.data,
-                feita = marcacao.feita
-            )
+    override suspend fun marcarUltimaVezFeita(dietaId: String, data: String?) {
+        supabaseClient.from("dietas").update(
+            UltimaVezFeitaDto(ultimaVezFeita = data)
         ) {
-            onConflict = "dieta_id,data"
+            filter { eq("id", dietaId) }
         }
     }
 }
 
 @Serializable
-private data class RefeicaoFeitaDto(
-    @SerialName("dieta_id") val dietaId: String,
-    @SerialName("usuario_id") val usuarioId: String,
-    val data: String,
-    val feita: Boolean,
+private data class UltimaVezFeitaDto(
+    @SerialName("ultima_vez_feita") val ultimaVezFeita: String?
 )
 
 @Serializable
@@ -77,5 +71,6 @@ private data class DietaDto(
     @SerialName("tipo_refeicao") val tipoRefeicao: String,
     val descricao: String,
     val data: String,
-    val itens: List<ItemRefeicaoDto> = emptyList()
+    val itens: List<ItemRefeicaoDto> = emptyList(),
+    @SerialName("ultima_vez_feita") val ultimaVezFeita: String? = null,
 )
