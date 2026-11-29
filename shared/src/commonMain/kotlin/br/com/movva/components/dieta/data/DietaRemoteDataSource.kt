@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 interface DietaRemoteDataSource {
     suspend fun upsert(userId: String, dieta: Dieta)
     suspend fun getDietas(userId: String): List<Dieta>
+    suspend fun marcarUltimaVezFeita(dietaId: String, data: String?)
 }
 
 class DietaRemoteDataSourceImpl(
@@ -26,7 +27,8 @@ class DietaRemoteDataSourceImpl(
                 tipoRefeicao = dieta.tipoRefeicao,
                 descricao = dieta.descricao,
                 data = dieta.data,
-                itens = dieta.itens
+                itens = dieta.itens,
+                ultimaVezFeita = dieta.ultimaVezFeita
             )
         )
     }
@@ -44,10 +46,24 @@ class DietaRemoteDataSourceImpl(
                     tipoRefeicao = it.tipoRefeicao,
                     descricao = it.descricao,
                     data = it.data,
-                    itens = it.itens
+                    itens = it.itens,
+                    ultimaVezFeita = it.ultimaVezFeita
                 )
             }
+
+    override suspend fun marcarUltimaVezFeita(dietaId: String, data: String?) {
+        supabaseClient.from("dietas").update(
+            UltimaVezFeitaDto(ultimaVezFeita = data)
+        ) {
+            filter { eq("id", dietaId) }
+        }
+    }
 }
+
+@Serializable
+private data class UltimaVezFeitaDto(
+    @SerialName("ultima_vez_feita") val ultimaVezFeita: String?
+)
 
 @Serializable
 private data class DietaDto(
@@ -56,5 +72,6 @@ private data class DietaDto(
     @SerialName("tipo_refeicao") val tipoRefeicao: String,
     val descricao: String,
     val data: String,
-    val itens: List<ItemRefeicao> = emptyList()
+    val itens: List<ItemRefeicao> = emptyList(),
+    @SerialName("ultima_vez_feita") val ultimaVezFeita: String? = null
 )
