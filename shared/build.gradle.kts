@@ -137,6 +137,9 @@ kotlin {
             implementation(libs.koin.core)
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
+
+            // NavigationBackHandler (NovoTreino, TreinoDetalhe, RegistrarRefeicao) no iOS
+            implementation(libs.androidx.navigationevent.compose)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
