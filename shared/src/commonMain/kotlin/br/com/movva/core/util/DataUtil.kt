@@ -34,4 +34,18 @@ fun diasNoMes(mes: Int, ano: Int): Int = when (mes) {
 
 fun ehBissexto(ano: Int) = (ano % 4 == 0 && ano % 100 != 0) || ano % 400 == 0
 
+fun validarData(texto: String): String? {
+    val partes = texto.trim().split("-")
+    if (partes.size != 3) return "Use o formato AAAA-MM-DD"
+
+    val ano = partes[0].takeIf { it.length == 4 }?.toIntOrNull()
+    val mes = partes[1].takeIf { it.length == 2 }?.toIntOrNull()
+    val dia = partes[2].takeIf { it.length == 2 }?.toIntOrNull()
+    if (ano == null || mes == null || dia == null) return "Use o formato AAAA-MM-DD"
+
+    if (mes !in 1..12) return "Mês inválido"
+    val maxDias = diasNoMes(mes, ano)
+    return if (dia !in 1..maxDias) "Dia inválido" else null
+}
+
 expect fun horaAtual(): Int

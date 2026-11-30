@@ -95,3 +95,11 @@ Parâmetros de rota (como `treinoId` em `TreinoDetalheViewModel` e `RegistrarRef
 ### Observações de plataforma e dependências KMP
 - **Alvos suportados:** apenas **Android** (`android`) e **iOS** (`iosArm64`, `iosSimulatorArm64`). Por não existir alvo Desktop/JVM Swing no projeto, a dependência `kotlinx-coroutines-swing` (`Dispatchers.Main` para Swing) **não se aplica**.
 - **Ciclo de vida e navegação:** `androidx-lifecycle` está em `2.11.0-beta01` (`lifecycle-viewmodel`, `lifecycle-viewmodel-compose`, `lifecycle-runtime-compose`), acompanhado de `androidx.navigationevent:navigationevent-compose` (`1.1.0`) em `commonMain` para suporte multiplataforma (Android e iOS) ao `NavigationBackHandler`. A navegação entre abas e subtelas hoje é gerenciada em `core/navigation/MainScreen.kt` (sem `navigation-compose`).
+
+---
+
+## 6. Estratégia de Testes e CI
+
+- **`commonTest` (`shared/src/commonTest`):** testes de funções puras de domínio (`RegistroTreino`, `validarNovoTreino`, `validarNovaDieta`, `validarData`, `calcularStreak`), testes de repositórios offline-first, Fakes configuráveis com demora em tempo virtual (`delay` sob `StandardTestDispatcher`) e testes de todos os `ViewModel`s usando `kotlinx-coroutines-test` + `turbine`.
+- **`androidHostTest` (`shared/src/androidHostTest`):** teste de verificação dos módulos Koin (`KoinModulesTest`), testes do calendário/Home e **testes de interface Compose (`compose.ui:ui-test` + Robolectric)** em `MovvaUiTest`. Como o projeto não possui alvo Desktop (`:composeApp:desktopTest`), a execução via Robolectric em `:shared:testAndroidHostTest` permite rodar toda a suíte de interface em JVM local (Windows/Linux/macOS) e no GitHub Actions (`ubuntu-latest`) sem emulador.
+- **GitHub Actions (`.github/workflows/tests.yml` e `.github/workflows/ios.yml`):** recebem os secrets `SUPABASE_URL` e `SUPABASE_ANON_KEY` exigidos pela task `generateSupabaseConfig` e validam metadados multiplataforma, testes unitários/ViewModel/UI e build iOS.
