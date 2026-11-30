@@ -54,6 +54,7 @@ class FakeDietaLocalDataSource : DietaLocalDataSource {
 
 class FakeDietaRemoteDataSource(
     var falharAoEnviar: Boolean = false,
+    var falharAoLer: Boolean = false,
 ) : DietaRemoteDataSource {
     val inseridas = mutableListOf<Dieta>()
     val ultimasFeitasEnviadas = mutableMapOf<String, String?>()
@@ -64,7 +65,10 @@ class FakeDietaRemoteDataSource(
         inseridas.add(dieta)
     }
 
-    override suspend fun getDietas(userId: String): List<Dieta> = inseridas.toList()
+    override suspend fun getDietas(userId: String): List<Dieta> {
+        if (falharAoLer) throw RuntimeException("sem conexão")
+        return inseridas.toList()
+    }
 
     override suspend fun marcarUltimaVezFeita(dietaId: String, data: String?) {
         if (falharAoEnviar) throw RuntimeException("sem conexão")
