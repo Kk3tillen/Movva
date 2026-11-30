@@ -40,6 +40,7 @@ import br.com.movva.components.dieta.domain.CatalogoAlimentos
 import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.TotaisRefeicao
 import br.com.movva.core.theme.MovvaTheme
+import br.com.movva.core.ui.AvisoDesatualizado
 import br.com.movva.core.ui.BotaoPrincipal
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
@@ -194,6 +195,10 @@ fun DietasContent(
                     }
 
                     is DietasUiState.Dados -> {
+                        state.aviso?.let {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            AvisoDesatualizado(it)
+                        }
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(vertical = 16.dp),

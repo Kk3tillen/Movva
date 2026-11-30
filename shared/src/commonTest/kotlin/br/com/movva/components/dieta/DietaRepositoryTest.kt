@@ -17,6 +17,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.StatusEnvio
+import br.com.movva.core.domain.avisoDeCache
 
 class DietaRepositoryTest {
 
@@ -33,7 +36,7 @@ class DietaRepositoryTest {
             id = null,
             tipoRefeicao = "Almoço",
             itens = listOf(arroz.item(100.0, null)),
-        ).getOrThrow()
+        ).getOrThrow().dieta
 
         val resultado = repositorio.marcarFeitaHoje(dieta.id, true)
 
@@ -62,7 +65,7 @@ class DietaRepositoryTest {
             id = null,
             tipoRefeicao = "Jantar",
             itens = listOf(frango.item(120.0, null)),
-        ).getOrThrow()
+        ).getOrThrow().dieta
 
         repositorio.marcarFeitaHoje(dieta.id, true)
 
@@ -119,9 +122,11 @@ class DietaRepositoryTest {
 
         val emissoes = repositorio.getDietas().toList()
 
-        assertEquals(1, emissoes.size)
-        val sucesso = assertIs<DietasResultado.Sucesso>(emissoes.first())
+        assertEquals(2, emissoes.size)
+        val sucesso = assertIs<DietasResultado.Sucesso>(emissoes.last())
         assertEquals("d-cache", sucesso.dietas.first().id)
+        assertTrue(sucesso.desatualizado)
+        assertEquals(Falha.SemConexao().avisoDeCache(), sucesso.aviso)
     }
 
     @Test
@@ -138,7 +143,7 @@ class DietaRepositoryTest {
         val emissoes = repositorio.getDietas().toList()
 
         val erro = assertIs<DietasResultado.Erro>(emissoes.last())
-        assertEquals("sem conexão", erro.mensagem)
+        assertEquals(Falha.SemConexao().mensagem, erro.mensagem)
     }
 
     @Test
@@ -154,7 +159,7 @@ class DietaRepositoryTest {
         val arroz = CatalogoAlimentos.porId("arroz-branco")!!
 
         val salvaOffline = repositorio.salvarRefeicao(null, "Jantar", listOf(arroz.item(100.0, null)))
-        assertTrue(salvaOffline.isSuccess)
+        assertIs<StatusEnvio.Pendente>(salvaOffline.getOrThrow().status)
         assertEquals(1, dietaLocal.getNaoSincronizados("user-1").size)
         assertTrue(dietaRemoto.inseridas.isEmpty())
 

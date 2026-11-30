@@ -3,6 +3,7 @@ package br.com.movva.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.movva.auth.domain.AuthRepository
+import br.com.movva.core.domain.Falha
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,19 +58,11 @@ class LoginViewModel(
         }
     }
 
-    private fun mapErrorToMessage(error: Throwable): String {
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("invalid_credentials", ignoreCase = true) ||
-                message.contains("Invalid login credentials", ignoreCase = true) ->
-                "E-mail ou senha inválidos"
-            message.contains("Email not confirmed", ignoreCase = true) ->
-                "Confirme seu e-mail antes de entrar"
-            message.contains("UnknownHost", ignoreCase = true) ||
-                message.contains("Unable to resolve host", ignoreCase = true) ||
-                message.contains("timeout", ignoreCase = true) ->
-                "Falha de conexão. Verifique sua internet e tente novamente"
-            else -> "Não foi possível entrar. Tente novamente"
-        }
+    // As exceções já chegam traduzidas pelo repositório (Falha), cada uma com sua mensagem.
+    private fun mapErrorToMessage(error: Throwable): String = when (error) {
+        is Falha.CredenciaisInvalidas -> "E-mail ou senha inválidos"
+        is Falha.SemConexao -> "Sem conexão com a internet. Verifique sua rede e tente novamente"
+        is Falha.RespostaInvalida -> "O servidor está com problemas. Tente novamente em alguns minutos"
+        else -> "Não foi possível entrar. Tente novamente"
     }
 }

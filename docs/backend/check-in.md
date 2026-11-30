@@ -6,7 +6,7 @@ check-in diário implementada em `shared/src/commonMain/kotlin/br/com/movva/feat
 
 Nada aqui é aplicado automaticamente — não existem migrations versionadas no
 repositório (as tabelas `treinos` e `dietas` também foram criadas manualmente
-no dashboard). Copie o script abaixo e rode manualmente.
+no dashboard, ver [schema-base.md](schema-base.md)). Copie o script abaixo e rode manualmente.
 
 ## ⚠️ Antes de rodar: confirme a política de RLS
 

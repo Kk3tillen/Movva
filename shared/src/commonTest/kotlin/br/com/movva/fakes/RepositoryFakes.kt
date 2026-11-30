@@ -6,6 +6,7 @@ import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietaRepository
 import br.com.movva.components.dieta.domain.DietasResultado
 import br.com.movva.components.dieta.domain.ItemRefeicao
+import br.com.movva.components.dieta.domain.RefeicaoSalva
 import br.com.movva.components.dieta.domain.descricao
 import br.com.movva.components.perfil.domain.Perfil
 import br.com.movva.components.perfil.domain.PerfilRepository
@@ -15,6 +16,7 @@ import br.com.movva.components.treino.domain.Treino
 import br.com.movva.components.treino.domain.TreinoDetalhe
 import br.com.movva.components.treino.domain.TreinoRepository
 import br.com.movva.components.treino.domain.TreinosResultado
+import br.com.movva.core.domain.StatusEnvio
 import br.com.movva.feature.checkin.domain.CheckIn
 import br.com.movva.feature.checkin.domain.CheckInRepository
 import br.com.movva.feature.checkin.domain.CheckInsMesResultado
@@ -63,13 +65,17 @@ class FakePerfilRepository(
     }
 }
 
+// Os erros são Throwable para injetar a Falha do domínio (como o repositório real faz)
+// ou um erro qualquer, que a tela não deve exibir cru.
 class FakeTreinoRepository(
     var resultadoLista: TreinosResultado = TreinosResultado.Sucesso(emptyList()),
     var detalhePorId: MutableMap<String, TreinoDetalhe> = mutableMapOf(),
     var atrasoMs: Long = 50L,
-    var erroDetalhe: String? = null,
-    var erroSalvar: String? = null,
-    var erroFinalizar: String? = null,
+    var erroDetalhe: Throwable? = null,
+    var erroSalvar: Throwable? = null,
+    var erroFinalizar: Throwable? = null,
+    // Pendente simula "salvo só no aparelho"
+    var statusEnvio: StatusEnvio = StatusEnvio.Enviado,
 ) : TreinoRepository {
 
     val treinosSalvos = mutableListOf<Treino>()
@@ -87,9 +93,9 @@ class FakeTreinoRepository(
         duracaoMin: Int?,
         observacoes: String?,
         exercicios: List<Exercicio>,
-    ): Result<Unit> {
+    ): Result<StatusEnvio> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroSalvar?.let { return Result.failure(IllegalStateException(it)) }
+        erroSalvar?.let { return Result.failure(it) }
         val novo = Treino(
             id = "treino-${treinosSalvos.size + 1}",
             nome = nome,
@@ -102,22 +108,22 @@ class FakeTreinoRepository(
         exerciciosSalvosPorTreino[novo.id] = exercicios
         val atuais = (resultadoLista as? TreinosResultado.Sucesso)?.treinos.orEmpty()
         resultadoLista = TreinosResultado.Sucesso(atuais + novo)
-        return Result.success(Unit)
+        return Result.success(statusEnvio)
     }
 
     override suspend fun getTreinoDetalhe(id: String): Result<TreinoDetalhe> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroDetalhe?.let { return Result.failure(IllegalStateException(it)) }
+        erroDetalhe?.let { return Result.failure(it) }
         val detalhe = detalhePorId[id]
             ?: return Result.failure(IllegalStateException("Treino não encontrado"))
         return Result.success(detalhe)
     }
 
-    override suspend fun finalizarTreino(treinoId: String, exercicios: List<Exercicio>): Result<Unit> {
+    override suspend fun finalizarTreino(treinoId: String, exercicios: List<Exercicio>): Result<StatusEnvio> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroFinalizar?.let { return Result.failure(IllegalStateException(it)) }
+        erroFinalizar?.let { return Result.failure(it) }
         execucoesFinalizadas.add(treinoId to exercicios)
-        return Result.success(Unit)
+        return Result.success(statusEnvio)
     }
 }
 
@@ -127,9 +133,10 @@ class FakeDietaRepository(
     var refeicaoDeHojePorTipo: MutableMap<String, Dieta> = mutableMapOf(),
     var alimentosFrequentes: List<String> = emptyList(),
     var atrasoMs: Long = 50L,
-    var erroGetDieta: String? = null,
-    var erroSalvar: String? = null,
-    var erroMarcarFeita: String? = null,
+    var erroGetDieta: Throwable? = null,
+    var erroSalvar: Throwable? = null,
+    var erroMarcarFeita: Throwable? = null,
+    var statusEnvio: StatusEnvio = StatusEnvio.Enviado,
 ) : DietaRepository {
 
     val refeicoesSalvas = mutableListOf<Dieta>()
@@ -142,7 +149,7 @@ class FakeDietaRepository(
 
     override suspend fun getDieta(id: String): Result<Dieta> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroGetDieta?.let { return Result.failure(IllegalStateException(it)) }
+        erroGetDieta?.let { return Result.failure(it) }
         val dieta = dietasPorId[id]
             ?: return Result.failure(IllegalStateException("Refeição não encontrada"))
         return Result.success(dieta)
@@ -157,9 +164,9 @@ class FakeDietaRepository(
         id: String?,
         tipoRefeicao: String,
         itens: List<ItemRefeicao>,
-    ): Result<Dieta> {
+    ): Result<RefeicaoSalva> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroSalvar?.let { return Result.failure(IllegalStateException(it)) }
+        erroSalvar?.let { return Result.failure(it) }
         val dieta = Dieta(
             id = id ?: "dieta-${refeicoesSalvas.size + 1}",
             tipoRefeicao = tipoRefeicao,
@@ -169,14 +176,14 @@ class FakeDietaRepository(
         )
         refeicoesSalvas.add(dieta)
         dietasPorId[dieta.id] = dieta
-        return Result.success(dieta)
+        return Result.success(RefeicaoSalva(dieta, statusEnvio))
     }
 
-    override suspend fun marcarFeitaHoje(dietaId: String, feita: Boolean): Result<Unit> {
+    override suspend fun marcarFeitaHoje(dietaId: String, feita: Boolean): Result<StatusEnvio> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroMarcarFeita?.let { return Result.failure(IllegalStateException(it)) }
+        erroMarcarFeita?.let { return Result.failure(it) }
         marcacoesFeitas.add(dietaId to feita)
-        return Result.success(Unit)
+        return Result.success(statusEnvio)
     }
 
     override suspend fun getAlimentosFrequentes(limite: Int): List<String> {
@@ -190,8 +197,9 @@ class FakeCheckInRepository(
     var checkInHoje: CheckIn? = null,
     var porMes: MutableMap<Pair<Int, Int>, CheckInsMesResultado> = mutableMapOf(),
     var atrasoMs: Long = 50L,
-    var erroLeitura: String? = null,
-    var erroEscrita: String? = null,
+    var erroLeitura: Throwable? = null,
+    var erroEscrita: Throwable? = null,
+    var statusEnvio: StatusEnvio = StatusEnvio.Enviado,
 ) : CheckInRepository {
 
     val treinosFeitosMarcados = mutableListOf<String>()
@@ -199,35 +207,35 @@ class FakeCheckInRepository(
 
     override suspend fun getCheckInDeHoje(): CheckIn? {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroLeitura?.let { throw IllegalStateException(it) }
+        erroLeitura?.let { throw it }
         return checkInHoje
     }
 
-    override suspend fun marcarTreinoFeito(data: String): Result<Unit> {
+    override suspend fun marcarTreinoFeito(data: String): Result<StatusEnvio> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroEscrita?.let { return Result.failure(IllegalStateException(it)) }
+        erroEscrita?.let { return Result.failure(it) }
         treinosFeitosMarcados.add(data)
         checkInHoje = CheckIn(data = data, treinoFeito = true, dietaSeguida = checkInHoje?.dietaSeguida ?: false)
-        return Result.success(Unit)
+        return Result.success(statusEnvio)
     }
 
-    override suspend fun marcarDietaSeguida(data: String): Result<Unit> {
+    override suspend fun marcarDietaSeguida(data: String): Result<StatusEnvio> {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroEscrita?.let { return Result.failure(IllegalStateException(it)) }
+        erroEscrita?.let { return Result.failure(it) }
         dietasSeguidasMarcadas.add(data)
         checkInHoje = CheckIn(data = data, treinoFeito = checkInHoje?.treinoFeito ?: false, dietaSeguida = true)
-        return Result.success(Unit)
+        return Result.success(statusEnvio)
     }
 
     override suspend fun getStreakAtual(): Int {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroLeitura?.let { throw IllegalStateException(it) }
+        erroLeitura?.let { throw it }
         return streak
     }
 
     override suspend fun getCheckInsDoMes(ano: Int, mes: Int): CheckInsMesResultado {
         if (atrasoMs > 0) delay(atrasoMs)
-        erroLeitura?.let { throw IllegalStateException(it) }
+        erroLeitura?.let { throw it }
         return porMes[ano to mes] ?: CheckInsMesResultado(emptyList())
     }
 }

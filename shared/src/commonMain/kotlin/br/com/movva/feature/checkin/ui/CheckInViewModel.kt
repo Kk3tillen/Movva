@@ -3,6 +3,7 @@ package br.com.movva.feature.checkin.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import br.com.movva.auth.domain.AuthRepository
+import br.com.movva.core.domain.mensagemParaUsuario
 import br.com.movva.feature.checkin.domain.CheckInRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +45,7 @@ class CheckInViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.value = CheckInUiState.Erro(
-                    e.message ?: "Não foi possível carregar sua sequência"
+                    e.mensagemParaUsuario("Não foi possível carregar sua sequência")
                 )
             }
         }

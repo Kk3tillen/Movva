@@ -7,6 +7,12 @@ import br.com.movva.components.treino.domain.Treino
 import br.com.movva.components.treino.domain.TreinoDetalhe
 import br.com.movva.components.treino.domain.TreinoRepository
 import br.com.movva.components.treino.domain.TreinosResultado
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.StatusEnvio
+import br.com.movva.core.domain.avisoDeCache
+import br.com.movva.core.network.enviarOuDeixarPendente
+import br.com.movva.core.network.paraFalha
+import br.com.movva.core.network.tentar
 import br.com.movva.core.util.dataDeHojeIso
 import br.com.movva.feature.checkin.domain.CheckInRepository
 import kotlinx.coroutines.CancellationException
@@ -25,32 +31,35 @@ class TreinoRepositoryImpl(
     override fun getTreinos(): Flow<TreinosResultado> = flow {
         val userId = authRepository.currentUser()?.id
             ?: run {
-                emit(TreinosResultado.Erro("Nenhum usuário autenticado"))
+                emit(TreinosResultado.Erro(Falha.NaoAutenticado().mensagem))
                 return@flow
             }
 
+        // 1) mostra na hora o que está no aparelho
         val cache = treinosComExecucoes(userId)
         emit(TreinosResultado.Sucesso(cache))
 
+        // 2) envia pendências e atualiza pelo servidor
         try {
             enviarPendentes(userId)
             val remotos = remoteDataSource.getTreinos(userId)
             remotos.forEach { localDataSource.salvar(userId, it, sincronizado = true) }
-            try {
+            // falha ao baixar execuções não impede a lista de treinos
+            tentar {
                 remoteDataSource.getExecucoes(userId).forEach {
                     localDataSource.salvarExecucao(userId, it, sincronizado = true)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                println("TREINO_EXEC_SYNC_ERRO: ${e.message}")
             }
             emit(TreinosResultado.Sucesso(treinosComExecucoes(userId)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val falha = e.paraFalha()
+            // 3) servidor falhou: sem nada guardado é erro; com cache, marca como desatualizado
             if (cache.isEmpty()) {
-                emit(TreinosResultado.Erro(e.message ?: "Não foi possível carregar os treinos"))
+                emit(TreinosResultado.Erro(falha.mensagem))
+            } else {
+                emit(TreinosResultado.Sucesso(cache, desatualizado = true, aviso = falha.avisoDeCache()))
             }
         }
     }
@@ -67,9 +76,8 @@ class TreinoRepositoryImpl(
         duracaoMin: Int?,
         observacoes: String?,
         exercicios: List<Exercicio>
-    ): Result<Unit> = runCatching {
-        val userId = authRepository.currentUser()?.id
-            ?: throw IllegalStateException("Nenhum usuário autenticado")
+    ): Result<StatusEnvio> = tentar {
+        val userId = usuarioId()
 
         val treino = Treino(
             id = Uuid.random().toString(),
@@ -84,23 +92,17 @@ class TreinoRepositoryImpl(
         localDataSource.salvar(userId, treino, sincronizado = false)
         localDataSource.salvarExercicios(userId, treino.id, exercicios, sincronizado = false)
 
-        // 2) tenta enviar; se falhar, fica pendente e é reenviado depois
-        try {
-            remoteDataSource.inserir(userId, treino)
+        // 2) tenta enviar; se falhar, fica pendente e é reenviado (com upsert) na próxima carga
+        enviarOuDeixarPendente {
+            remoteDataSource.upsert(userId, treino)
             localDataSource.marcarSincronizado(treino.id)
             enviarExerciciosPendentes(userId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("TREINO_SYNC_ERRO: ${e.message}")
         }
     }
 
-    override suspend fun getTreinoDetalhe(id: String): Result<TreinoDetalhe> = runCatching {
-        val userId = authRepository.currentUser()?.id
-            ?: throw IllegalStateException("Nenhum usuário autenticado")
-        val treino = localDataSource.getTreino(userId, id)
-            ?: throw IllegalStateException("Treino não encontrado")
+    override suspend fun getTreinoDetalhe(id: String): Result<TreinoDetalhe> = tentar {
+        val userId = usuarioId()
+        val treino = localDataSource.getTreino(userId, id) ?: throw Falha.NaoEncontrado("Treino não encontrado")
         val hoje = dataDeHojeIso()
         val execucaoDeHoje = localDataSource.getExecucao(treino.id, hoje)
         val exercicios = getExercicios(userId, treino.id).map { exercicio ->
@@ -121,28 +123,22 @@ class TreinoRepositoryImpl(
         )
     }
 
+    // Usa os exercícios do aparelho; só busca no servidor quando não há nenhum guardado.
+    // Se o servidor falhar nesse caso, a falha sobe (a tela mostra sem conexão / servidor com problemas).
     private suspend fun getExercicios(userId: String, treinoId: String): List<Exercicio> {
         val locais = localDataSource.getExercicios(treinoId)
         if (locais.isNotEmpty()) return locais
 
-        return try {
-            remoteDataSource.getExercicios(treinoId).also {
-                localDataSource.salvarExercicios(userId, treinoId, it, sincronizado = true)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("EXERCICIO_SYNC_ERRO: ${e.message}")
-            emptyList()
+        return remoteDataSource.getExercicios(treinoId).also {
+            localDataSource.salvarExercicios(userId, treinoId, it, sincronizado = true)
         }
     }
 
     override suspend fun finalizarTreino(
         treinoId: String,
         exercicios: List<Exercicio>
-    ): Result<Unit> = runCatching {
-        val userId = authRepository.currentUser()?.id
-            ?: throw IllegalStateException("Nenhum usuário autenticado")
+    ): Result<StatusEnvio> = tentar {
+        val userId = usuarioId()
 
         val execucao = ExecucaoTreino(
             treinoId = treinoId,
@@ -155,30 +151,33 @@ class TreinoRepositoryImpl(
         )
         localDataSource.salvarExecucao(userId, execucao, sincronizado = false)
 
-        try {
-            enviarExecucoesPendentes(userId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("EXECUCAO_SYNC_ERRO: ${e.message}")
-        }
-
-        checkInRepository.marcarTreinoFeito(execucao.data).getOrThrow()
-    }
-
-    private suspend fun enviarPendentes(userId: String) {
-        localDataSource.getNaoSincronizados(userId).forEach { treino ->
-            remoteDataSource.inserir(userId, treino)
-            localDataSource.marcarSincronizado(treino.id)
-        }
-        try {
+        // o treino (se criado offline) precisa chegar antes da execução que aponta para ele
+        val statusExecucao = enviarOuDeixarPendente {
+            enviarTreinosPendentes(userId)
             enviarExerciciosPendentes(userId)
             enviarExecucoesPendentes(userId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // falha nos exercícios/execuções não impede a sincronização da lista de treinos
-            println("EXERCICIO_SYNC_ERRO: ${e.message}")
+        }
+        val statusCheckIn = checkInRepository.marcarTreinoFeito(execucao.data).getOrThrow()
+
+        statusExecucao as? StatusEnvio.Pendente ?: statusCheckIn
+    }
+
+    private suspend fun usuarioId(): String =
+        authRepository.currentUser()?.id ?: throw Falha.NaoAutenticado()
+
+
+    private suspend fun enviarPendentes(userId: String) {
+        enviarTreinosPendentes(userId)
+        // falha nos exercícios/execuções não impede a sincronização da lista de treinos:
+        // continuam pendentes e são reenviados na próxima carga
+        tentar { enviarExerciciosPendentes(userId) }
+        tentar { enviarExecucoesPendentes(userId) }
+    }
+
+    private suspend fun enviarTreinosPendentes(userId: String) {
+        localDataSource.getNaoSincronizados(userId).forEach { treino ->
+            remoteDataSource.upsert(userId, treino)
+            localDataSource.marcarSincronizado(treino.id)
         }
     }
 

@@ -5,7 +5,14 @@ import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietaRepository
 import br.com.movva.components.dieta.domain.DietasResultado
 import br.com.movva.components.dieta.domain.ItemRefeicao
+import br.com.movva.components.dieta.domain.RefeicaoSalva
 import br.com.movva.components.dieta.domain.descricao
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.StatusEnvio
+import br.com.movva.core.domain.avisoDeCache
+import br.com.movva.core.network.enviarOuDeixarPendente
+import br.com.movva.core.network.paraFalha
+import br.com.movva.core.network.tentar
 import br.com.movva.core.util.dataDeHojeIso
 import br.com.movva.feature.checkin.domain.CheckInRepository
 import kotlinx.coroutines.CancellationException
@@ -24,7 +31,7 @@ class DietaRepositoryImpl(
     override fun getDietas(): Flow<DietasResultado> = flow {
         val userId = authRepository.currentUser()?.id
             ?: run {
-                emit(DietasResultado.Erro("Nenhum usuário autenticado"))
+                emit(DietasResultado.Erro(Falha.NaoAutenticado().mensagem))
                 return@flow
             }
 
@@ -48,8 +55,11 @@ class DietaRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val falha = e.paraFalha()
             if (cache.isEmpty()) {
-                emit(DietasResultado.Erro(e.message ?: "Não foi possível carregar as refeições"))
+                emit(DietasResultado.Erro(falha.mensagem))
+            } else {
+                emit(DietasResultado.Sucesso(cache, desatualizado = true, aviso = falha.avisoDeCache()))
             }
         }
     }
@@ -63,25 +73,28 @@ class DietaRepositoryImpl(
         }
     }
 
-    override suspend fun marcarFeitaHoje(dietaId: String, feita: Boolean): Result<Unit> = runCatching {
+    override suspend fun marcarFeitaHoje(dietaId: String, feita: Boolean): Result<StatusEnvio> = tentar {
         val userId = usuarioId()
         val marcacao = RefeicaoFeita(dietaId = dietaId, data = dataDeHojeIso(), feita = feita)
         localDataSource.salvarFeita(userId, marcacao, sincronizado = false)
 
-        try {
+        val status = enviarOuDeixarPendente {
+            // a refeição (se criada offline) precisa existir no servidor antes de ser marcada
+            enviarRefeicoesPendentes(userId)
             remoteDataSource.marcarUltimaVezFeita(dietaId, if (feita) marcacao.data else null)
             localDataSource.marcarFeitaSincronizada(dietaId, marcacao.data)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("DIETA_FEITA_SYNC_ERRO: ${e.message}")
         }
 
-        if (feita) checkInRepository.marcarDietaSeguida(marcacao.data).getOrThrow()
+        if (feita) {
+            val statusCheckIn = checkInRepository.marcarDietaSeguida(marcacao.data).getOrThrow()
+            status as? StatusEnvio.Pendente ?: statusCheckIn
+        } else {
+            status
+        }
     }
 
-    override suspend fun getDieta(id: String): Result<Dieta> = runCatching {
-        localDataSource.getDieta(usuarioId(), id) ?: throw IllegalStateException("Refeição não encontrada")
+    override suspend fun getDieta(id: String): Result<Dieta> = tentar {
+        localDataSource.getDieta(usuarioId(), id) ?: throw Falha.NaoEncontrado("Refeição não encontrada")
     }
 
     override suspend fun getRefeicaoDeHoje(tipoRefeicao: String): Dieta? {
@@ -95,7 +108,7 @@ class DietaRepositoryImpl(
         id: String?,
         tipoRefeicao: String,
         itens: List<ItemRefeicao>
-    ): Result<Dieta> = runCatching {
+    ): Result<RefeicaoSalva> = tentar {
         val userId = usuarioId()
         val existente = id?.let { localDataSource.getDieta(userId, it) }
 
@@ -110,18 +123,14 @@ class DietaRepositoryImpl(
         // 1) salva local primeiro: a refeição nunca se perde
         localDataSource.salvar(userId, dieta, sincronizado = false)
 
-        // 2) tenta enviar; se falhar, fica pendente e é reenviada depois
-        try {
+        // 2) tenta enviar (upsert pelo id); se falhar, fica pendente e é reenviada depois
+        val status = enviarOuDeixarPendente {
             remoteDataSource.upsert(userId, dieta)
             localDataSource.marcarSincronizado(dieta.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("DIETA_SYNC_ERRO: ${e.message}")
         }
 
         // registrar não marca check-in: isso acontece ao marcar a refeição como feita
-        dieta
+        RefeicaoSalva(dieta, status)
     }
 
     override suspend fun getAlimentosFrequentes(limite: Int): List<String> {
@@ -135,13 +144,18 @@ class DietaRepositoryImpl(
     }
 
     private suspend fun usuarioId(): String =
-        authRepository.currentUser()?.id ?: throw IllegalStateException("Nenhum usuário autenticado")
+        authRepository.currentUser()?.id ?: throw Falha.NaoAutenticado()
 
-    private suspend fun enviarPendentes(userId: String) {
+
+    private suspend fun enviarRefeicoesPendentes(userId: String) {
         localDataSource.getNaoSincronizados(userId).forEach { dieta ->
             remoteDataSource.upsert(userId, dieta)
             localDataSource.marcarSincronizado(dieta.id)
         }
+    }
+
+    private suspend fun enviarPendentes(userId: String) {
+        enviarRefeicoesPendentes(userId)
         localDataSource.getFeitasNaoSincronizadas(userId).forEach { marcacao ->
             remoteDataSource.marcarUltimaVezFeita(
                 marcacao.dietaId,

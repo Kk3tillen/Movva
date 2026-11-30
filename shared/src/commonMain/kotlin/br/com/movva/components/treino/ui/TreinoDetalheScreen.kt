@@ -69,6 +69,7 @@ import br.com.movva.components.treino.domain.Exercicio
 import br.com.movva.components.treino.domain.TreinoDetalhe
 import br.com.movva.components.treino.domain.formatarData
 import br.com.movva.core.theme.MovvaTheme
+import br.com.movva.core.ui.AvisoDesatualizado
 import br.com.movva.core.theme.VerdeConcluido
 import br.com.movva.core.ui.BotaoTracejado
 import br.com.movva.core.ui.Selo
@@ -197,6 +198,10 @@ fun TreinoDetalheContent(
                             onRemoverSerie = { i -> onRemoverSerie(exercicio.id, i) },
                         )
                     }
+                }
+
+                state.avisoEnvio?.let {
+                    AvisoDesatualizado(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 }
 
                 if (state.podeFinalizar) {

@@ -14,7 +14,13 @@ import kotlinx.coroutines.launch
 sealed interface PerfilUiState {
     data object Loading : PerfilUiState
     data object Vazio : PerfilUiState
-    data class Dados(val nome: String, val userTag: String, val avatarUrl: String) : PerfilUiState
+    data class Dados(
+        val nome: String,
+        val userTag: String,
+        val avatarUrl: String,
+        // aviso != null: o perfil veio do aparelho porque o servidor falhou
+        val aviso: String? = null,
+    ) : PerfilUiState
     data class Erro(val mensagem: String) : PerfilUiState
 }
 
@@ -47,7 +53,8 @@ class PerfilViewModel(
                                 userTag = perfil.userTag,
                                 avatarUrl = Avatar.url(
                                     perfil.avatarId.ifBlank { perfil.userTag }
-                                )
+                                ),
+                                aviso = resultado.aviso,
                             )
                         }
                     }

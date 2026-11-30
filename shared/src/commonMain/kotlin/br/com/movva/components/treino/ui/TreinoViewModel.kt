@@ -10,6 +10,8 @@ import br.com.movva.components.treino.domain.TreinoRepository
 import br.com.movva.components.treino.domain.TreinosResultado
 import br.com.movva.components.treino.domain.toExercicio
 import br.com.movva.components.treino.domain.validarNovoTreino
+import br.com.movva.core.domain.aviso
+import br.com.movva.core.domain.mensagemParaUsuario
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +24,8 @@ import kotlin.uuid.Uuid
 sealed interface TreinosUiState {
     data object Loading : TreinosUiState
     data object Vazio : TreinosUiState
-    data class Dados(val treinos: List<Treino>) : TreinosUiState
+    // aviso != null: a lista veio do aparelho porque o servidor falhou (dados podem estar desatualizados)
+    data class Dados(val treinos: List<Treino>, val aviso: String? = null) : TreinosUiState
     data class Erro(val mensagem: String) : TreinosUiState
 }
 
@@ -31,6 +34,8 @@ data class NovoTreinoUiState(
     val erros: NovoTreinoErros = NovoTreinoErros(),
     val salvando: Boolean = false,
     val salvo: Boolean = false,
+    // preenchido quando o treino foi salvo só no aparelho (ex.: sem conexão)
+    val avisoEnvio: String? = null,
     val erroGeral: String? = null,
 )
 
@@ -57,7 +62,7 @@ class TreinoViewModel(
                         if (resultado.treinos.isEmpty()) {
                             TreinosUiState.Vazio
                         } else {
-                            TreinosUiState.Dados(resultado.treinos)
+                            TreinosUiState.Dados(resultado.treinos, aviso = resultado.aviso)
                         }
                     }
                     is TreinosResultado.Erro -> TreinosUiState.Erro(resultado.mensagem)
@@ -114,15 +119,15 @@ class TreinoViewModel(
                 duracaoMin = form.duracao.trim().toIntOrNull(),
                 observacoes = form.observacoes.trim().ifBlank { null },
                 exercicios = form.exercicios.map { it.toExercicio() },
-            ).onSuccess {
+            ).onSuccess { status ->
                 tentouSalvar = false
-                _formState.value = NovoTreinoUiState(salvo = true)
+                _formState.value = NovoTreinoUiState(salvo = true, avisoEnvio = status.aviso)
                 carregarTreinos()
             }.onFailure { e ->
                 _formState.update {
                     it.copy(
                         salvando = false,
-                        erroGeral = e.message ?: "Não foi possível salvar o treino"
+                        erroGeral = e.mensagemParaUsuario("Não foi possível salvar o treino")
                     )
                 }
             }
@@ -130,6 +135,6 @@ class TreinoViewModel(
     }
 
     fun consumirSalvo() {
-        _formState.update { it.copy(salvo = false) }
+        _formState.update { it.copy(salvo = false, avisoEnvio = null) }
     }
 }

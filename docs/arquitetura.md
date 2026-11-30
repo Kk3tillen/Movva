@@ -40,11 +40,26 @@ flowchart TB
 
 ## 2. Caminho de um dado (Backend → Tela)
 
+```mermaid
+flowchart LR
+    S["Supabase<br/>(PostgREST / RPC)"] -->|DTO| DS["RemoteDataSource<br/>(DTO → domínio)"]
+    DS --> R["RepositoryImpl<br/>(traduz falhas)"]
+    R <-->|lê / grava| C[("Cache SQLDelight<br/>LocalDataSource")]
+    R -->|Flow de Resultado| VM["ViewModel"]
+    VM -->|StateFlow&lt;UiState&gt;| T["Tela @Composable"]
+    T -->|intenções| VM
+```
+
+Exemplo com a lista de treinos: `TreinoRemoteDataSourceImpl.getTreinos()` →
+`TreinoRepositoryImpl.getTreinos()` (emite o cache e depois o resultado do servidor) →
+`TreinoViewModel.treinosState` → `TreinosScreen`.
+
 1. **Supabase (`PostgREST` / `RPC`)** responde aos `*RemoteDataSourceImpl` usando DTOs `@Serializable` na camada `data`.
 2. **`*RemoteDataSourceImpl`** converte os DTOs para modelos de **`domain`**.
 3. **`*RepositoryImpl`** coordena cache local (`*LocalDataSource`, via SQLDelight) e dados remotos:
    - Na leitura, emite rapidamente o cache local quando disponível e sincroniza pendências/dados atualizados do servidor.
    - Na escrita (treinos, exercícios, execuções, refeições, marcações e check-ins), grava primeiro no SQLDelight com `sincronizado = 0` e envia em seguida ao Supabase, marcando `sincronizado = 1`.
+   - Falhas de rede são traduzidas para `Falha` (domínio) e, quando há cache, a lista vem marcada como desatualizada. Detalhes em [rede-e-persistencia.md](rede-e-persistencia.md). O schema do Supabase está em [backend/schema-base.md](backend/schema-base.md).
 4. **`ViewModel`** (injetado via Koin recebendo a interface do repositório pelo construtor) executa as operações no `viewModelScope` e publica o estado em um **`StateFlow`** imutável (mantendo o `MutableStateFlow` privado), modelado por **`sealed interface`** (`Carregando`/`Loading`, `Vazio`, `Sucesso`/`Dados`, `Erro`).
 5. **Tela `@Composable`** lê o estado via **`collectAsStateWithLifecycle()`**, decide a renderização com `when (state)` exaustivo (sem `else`) e delega intenções do usuário chamando funções do `ViewModel` em um componente stateless (`*Content`), permitindo `@Preview` de todos os estados e testes isolados.
 

@@ -8,6 +8,7 @@ import br.com.movva.components.dieta.domain.DietaRepository
 import br.com.movva.components.dieta.domain.DietasResultado
 import br.com.movva.components.treino.domain.TreinoRepository
 import br.com.movva.components.treino.domain.TreinosResultado
+import br.com.movva.core.domain.mensagemParaUsuario
 import br.com.movva.core.util.dataDeHojeIso
 import br.com.movva.feature.checkin.domain.CheckInRepository
 import br.com.movva.feature.home.domain.mesAnteriorDe
@@ -143,7 +144,7 @@ class HomeViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.value = HomeUiState.Erro(
-                    e.message ?: "Não foi possível carregar os dados da tela inicial."
+                    e.mensagemParaUsuario("Não foi possível carregar os dados da tela inicial.")
                 )
             }
         }
@@ -204,7 +205,7 @@ class HomeViewModel(
             CalendarioUiState.Erro(
                 ano = ano,
                 mes = mes,
-                mensagem = e.message ?: "Não foi possível carregar o calendário.",
+                mensagem = e.mensagemParaUsuario("Não foi possível carregar o calendário."),
             )
         }
     }

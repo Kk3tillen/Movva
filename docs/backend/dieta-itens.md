@@ -53,19 +53,13 @@ Dieta marca que ela foi feita **hoje**. No dia seguinte o check aparece vazio
 de novo, com "Última vez: dd/mm/aaaa". Marcar uma refeição como feita é o que
 conta como check-in de dieta do dia; só registrar a refeição não conta mais.
 
+O app grava a última data em que a refeição foi feita na coluna
+`dietas.ultima_vez_feita` (`date`, nula quando nunca foi feita ou foi desmarcada):
+
 ```sql
-create table if not exists public.dieta_refeicoes_feitas (
-    dieta_id uuid not null references public.dietas(id) on delete cascade,
-    usuario_id uuid not null,
-    data date not null,
-    -- desmarcar grava false em vez de apagar a linha
-    feita boolean not null default true,
-    atualizado_em timestamptz not null default now(),
-    primary key (dieta_id, data)
-);
+alter table public.dietas add column if not exists ultima_vez_feita date;
 ```
 
-O app faz `upsert(...) { onConflict = "dieta_id,data" }`. Se `dietas.id` não
-for `uuid`, ajuste o tipo de `dieta_id`. Assim como nas execuções de treino,
-as marcações só são **enviadas**: o "feita hoje" é calculado com o que está no
-aparelho.
+O histórico por dia fica só no aparelho (`refeicaoFeitaEntity`). Uma tabela
+`dieta_refeicoes_feitas` chegou a ser planejada, mas **não é usada** pelo app.
+Ver [rede-e-persistencia.md](../rede-e-persistencia.md#limitações-conhecidas).

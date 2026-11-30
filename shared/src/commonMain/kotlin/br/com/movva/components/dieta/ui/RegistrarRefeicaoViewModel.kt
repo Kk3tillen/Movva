@@ -12,6 +12,8 @@ import br.com.movva.components.dieta.domain.TipoRefeicao
 import br.com.movva.components.dieta.domain.formatarNumero
 import br.com.movva.components.dieta.domain.paraQuantidade
 import br.com.movva.components.dieta.domain.totais
+import br.com.movva.core.domain.aviso
+import br.com.movva.core.domain.mensagemParaUsuario
 import br.com.movva.core.util.horaAtual
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -118,7 +120,7 @@ class RegistrarRefeicaoViewModel(
                 }
                 .onFailure { e ->
                     _uiState.value = RegistrarRefeicaoUiState.Erro(
-                        mensagem = e.message ?: "Não foi possível carregar a refeição",
+                        mensagem = e.mensagemParaUsuario("Não foi possível carregar a refeição"),
                         modoEdicao = true,
                     )
                 }
@@ -217,9 +219,13 @@ class RegistrarRefeicaoViewModel(
         atualizarDados { it.copy(salvando = true, erro = null) }
         viewModelScope.launch {
             dietaRepository.salvarRefeicao(id, state.tipo.titulo, itens)
-                .onSuccess { atualizarDados { it.copy(salvando = false, modificado = false, mensagemSalvo = mensagem) } }
+                .onSuccess { salva ->
+                    // sem conexão: a refeição fica no aparelho e a lista avisa que será enviada depois
+                    val texto = salva.status.aviso?.let { "$mensagem. $it" } ?: mensagem
+                    atualizarDados { it.copy(salvando = false, modificado = false, mensagemSalvo = texto) }
+                }
                 .onFailure { e ->
-                    atualizarDados { it.copy(salvando = false, erro = e.message ?: "Não foi possível salvar a refeição") }
+                    atualizarDados { it.copy(salvando = false, erro = e.mensagemParaUsuario("Não foi possível salvar a refeição")) }
                 }
         }
     }

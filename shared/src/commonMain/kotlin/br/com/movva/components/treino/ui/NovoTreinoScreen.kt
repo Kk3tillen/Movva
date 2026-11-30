@@ -51,6 +51,8 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun NovoTreinoScreen(
     onVoltar: () -> Unit,
+    // recebe o aviso quando o treino ficou só no aparelho (null quando foi enviado)
+    onSalvo: (avisoEnvio: String?) -> Unit = { onVoltar() },
     viewModel: TreinoViewModel = koinViewModel(),
 ) {
     val state by viewModel.formState.collectAsStateWithLifecycle()
@@ -63,8 +65,9 @@ fun NovoTreinoScreen(
     // depois de salvar volta para a lista, que já é recarregada pelo ViewModel
     LaunchedEffect(state.salvo) {
         if (state.salvo) {
+            val aviso = state.avisoEnvio
             viewModel.consumirSalvo()
-            onVoltar()
+            onSalvo(aviso)
         }
     }
 

@@ -16,11 +16,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,23 +37,38 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.movva.components.treino.domain.Treino
 import br.com.movva.core.theme.MovvaTheme
+import br.com.movva.core.ui.AvisoDesatualizado
 import br.com.movva.core.ui.BotaoPrincipal
 import br.com.movva.core.util.dataDeHojeIso
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun TreinosScreen(
     onTreinoClick: (Treino) -> Unit = {},
     onNovoTreinoClick: () -> Unit = {},
+    // mensagem vinda de outra tela (ex: "salvo no aparelho, será enviado depois")
+    mensagem: String? = null,
+    onMensagemMostrada: () -> Unit = {},
     viewModel: TreinoViewModel = koinViewModel(),
 ) {
     val state by viewModel.treinosState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     // recarrega sempre que a lista volta a aparecer (ex: depois de finalizar um treino no detalhe)
     LaunchedEffect(Unit) { viewModel.carregarTreinos() }
 
+    val escopo = rememberCoroutineScope()
+    LaunchedEffect(mensagem) {
+        if (mensagem != null) {
+            escopo.launch { snackbarHostState.showSnackbar(mensagem) }
+            onMensagemMostrada()
+        }
+    }
+
     TreinosContent(
         state = state,
+        snackbarHostState = snackbarHostState,
         onTreinoClick = onTreinoClick,
         onNovoTreinoClick = onNovoTreinoClick,
         onTentarNovamente = viewModel::carregarTreinos,
@@ -60,6 +79,7 @@ fun TreinosScreen(
 fun TreinosContent(
     state: TreinosUiState,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onTreinoClick: (Treino) -> Unit = {},
     onNovoTreinoClick: () -> Unit = {},
     onTentarNovamente: () -> Unit = {},
@@ -70,6 +90,7 @@ fun TreinosContent(
     Scaffold(
         modifier = modifier,
         containerColor = colors.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             BotaoPrincipal(
                 texto = "Adicionar treino",
@@ -129,6 +150,10 @@ fun TreinosContent(
                     }
 
                     is TreinosUiState.Dados -> {
+                        state.aviso?.let {
+                            AvisoDesatualizado(it)
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {

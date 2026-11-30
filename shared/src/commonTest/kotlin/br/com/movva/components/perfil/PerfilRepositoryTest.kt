@@ -11,6 +11,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import br.com.movva.fakes.erroSemConexao
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.avisoDeCache
 
 private class FakePerfilLocalDataSource : PerfilLocalDataSource {
     private val salvos = mutableMapOf<String, Perfil>()
@@ -25,9 +28,11 @@ private class FakePerfilLocalDataSource : PerfilLocalDataSource {
 private class FakePerfilRemoteDataSource(
     var perfilRemoto: Perfil? = Perfil("Ana Silva", "#MOV_ANA", "ana"),
     var falharAoLer: Boolean = false,
+    // qual falha simular: sem conexão (padrão) ou resposta inválida
+    var erro: () -> Exception = ::erroSemConexao,
 ) : PerfilRemoteDataSource {
     override suspend fun getPerfil(userId: String): Perfil {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return perfilRemoto ?: throw IllegalStateException("Perfil não encontrado")
     }
 }
@@ -59,9 +64,11 @@ class PerfilRepositoryTest {
 
         val emissoes = repositorio.getPerfil().toList()
 
-        assertEquals(1, emissoes.size)
-        val sucesso = assertIs<PerfilResultado.Sucesso>(emissoes.first())
+        assertEquals(2, emissoes.size)
+        val sucesso = assertIs<PerfilResultado.Sucesso>(emissoes.last())
         assertEquals(cache, sucesso.perfil)
+        assertEquals(true, sucesso.desatualizado)
+        assertEquals(Falha.SemConexao().avisoDeCache(), sucesso.aviso)
     }
 
     @Test
@@ -74,7 +81,7 @@ class PerfilRepositoryTest {
 
         assertEquals(1, emissoes.size)
         val erro = assertIs<PerfilResultado.Erro>(emissoes.first())
-        assertEquals("sem conexão", erro.mensagem)
+        assertEquals(Falha.SemConexao().mensagem, erro.mensagem)
     }
 
     @Test

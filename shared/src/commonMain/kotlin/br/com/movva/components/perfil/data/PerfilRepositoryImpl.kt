@@ -3,6 +3,9 @@ package br.com.movva.components.perfil.data
 import br.com.movva.auth.domain.AuthRepository
 import br.com.movva.components.perfil.domain.PerfilRepository
 import br.com.movva.components.perfil.domain.PerfilResultado
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.avisoDeCache
+import br.com.movva.core.network.paraFalha
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -16,7 +19,7 @@ class PerfilRepositoryImpl(
     override fun getPerfil(): Flow<PerfilResultado> = flow {
         val userId = authRepository.currentUser()?.id
             ?: run {
-                emit(PerfilResultado.Erro("Nenhum usuário autenticado"))
+                emit(PerfilResultado.Erro(Falha.NaoAutenticado().mensagem))
                 return@flow
             }
 
@@ -30,8 +33,11 @@ class PerfilRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val falha = e.paraFalha()
             if (cache == null) {
-                emit(PerfilResultado.Erro(e.message ?: "Não foi possível carregar o perfil"))
+                emit(PerfilResultado.Erro(falha.mensagem))
+            } else {
+                emit(PerfilResultado.Sucesso(cache, desatualizado = true, aviso = falha.avisoDeCache()))
             }
         }
     }

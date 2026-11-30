@@ -8,8 +8,10 @@ import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+// Todas as chamadas podem lançar exceções do supabase-kt/Ktor; o repositório as traduz para Falha.
 interface TreinoRemoteDataSource {
-    suspend fun inserir(userId: String, treino: Treino)
+    // upsert pelo id: reenviar um treino que já chegou ao servidor não duplica nem falha
+    suspend fun upsert(userId: String, treino: Treino)
     suspend fun getTreinos(userId: String): List<Treino>
     suspend fun upsertExercicios(userId: String, exercicios: List<ExercicioDoTreino>)
     suspend fun getExercicios(treinoId: String): List<Exercicio>
@@ -21,18 +23,8 @@ class TreinoRemoteDataSourceImpl(
     private val supabaseClient: SupabaseClient
 ) : TreinoRemoteDataSource {
 
-    override suspend fun inserir(userId: String, treino: Treino) {
-        supabaseClient.from("treinos").insert(
-            TreinoDto(
-                id = treino.id,
-                usuarioId = userId,
-                nome = treino.nome,
-                tipo = treino.tipo,
-                duracaoMin = treino.duracaoMin,
-                data = treino.data,
-                observacoes = treino.observacoes
-            )
-        )
+    override suspend fun upsert(userId: String, treino: Treino) {
+        supabaseClient.from("treinos").upsert(treino.toDto(userId))
     }
 
     override suspend fun getTreinos(userId: String): List<Treino> =
@@ -42,33 +34,11 @@ class TreinoRemoteDataSourceImpl(
                 order("data", Order.DESCENDING)
             }
             .decodeList<TreinoDto>()
-            .map {
-                Treino(
-                    id = it.id,
-                    nome = it.nome,
-                    tipo = it.tipo,
-                    duracaoMin = it.duracaoMin,
-                    data = it.data,
-                    observacoes = it.observacoes
-                )
-            }
+            .map { it.toDomain() }
 
     override suspend fun upsertExercicios(userId: String, exercicios: List<ExercicioDoTreino>) {
         if (exercicios.isEmpty()) return
-        supabaseClient.from("treino_exercicios").upsert(
-            exercicios.map {
-                ExercicioDto(
-                    id = it.exercicio.id,
-                    treinoId = it.treinoId,
-                    usuarioId = userId,
-                    ordem = it.ordem,
-                    nome = it.exercicio.nome,
-                    series = it.exercicio.seriesPlanejadas,
-                    reps = it.exercicio.repsPlanejadas,
-                    cargaKg = it.exercicio.cargaPlanejadaKg
-                )
-            }
-        )
+        supabaseClient.from("treino_exercicios").upsert(exercicios.map { it.toDto(userId) })
     }
 
     override suspend fun getExercicios(treinoId: String): List<Exercicio> =
@@ -78,15 +48,7 @@ class TreinoRemoteDataSourceImpl(
                 order("ordem", Order.ASCENDING)
             }
             .decodeList<ExercicioDto>()
-            .map {
-                Exercicio(
-                    id = it.id,
-                    nome = it.nome,
-                    seriesPlanejadas = it.series,
-                    repsPlanejadas = it.reps,
-                    cargaPlanejadaKg = it.cargaKg
-                )
-            }
+            .map { it.toDomain() }
 
     override suspend fun upsertExecucao(userId: String, execucao: ExecucaoTreino) {
         supabaseClient.from("treino_execucoes").upsert(
@@ -109,13 +71,7 @@ class TreinoRemoteDataSourceImpl(
                 order("data", Order.DESCENDING)
             }
             .decodeList<ExecucaoDto>()
-            .map {
-                ExecucaoTreino(
-                    treinoId = it.treinoId,
-                    data = it.data,
-                    series = it.series,
-                )
-            }
+            .map { it.toDomain() }
 }
 
 @Serializable
@@ -124,7 +80,9 @@ private data class ExecucaoDto(
     @SerialName("usuario_id") val usuarioId: String,
     val data: String,
     val series: List<SerieRegistrada>,
-)
+) {
+    fun toDomain() = ExecucaoTreino(treinoId = treinoId, data = data, series = series)
+}
 
 @Serializable
 private data class ExercicioDto(
@@ -136,6 +94,25 @@ private data class ExercicioDto(
     val series: Int,
     val reps: Int,
     @SerialName("carga_kg") val cargaKg: Double? = null,
+) {
+    fun toDomain() = Exercicio(
+        id = id,
+        nome = nome,
+        seriesPlanejadas = series,
+        repsPlanejadas = reps,
+        cargaPlanejadaKg = cargaKg,
+    )
+}
+
+private fun ExercicioDoTreino.toDto(userId: String) = ExercicioDto(
+    id = exercicio.id,
+    treinoId = treinoId,
+    usuarioId = userId,
+    ordem = ordem,
+    nome = exercicio.nome,
+    series = exercicio.seriesPlanejadas,
+    reps = exercicio.repsPlanejadas,
+    cargaKg = exercicio.cargaPlanejadaKg,
 )
 
 @Serializable
@@ -147,4 +124,23 @@ private data class TreinoDto(
     @SerialName("duracao_min") val duracaoMin: Int? = null,
     val data: String,
     val observacoes: String? = null
+) {
+    fun toDomain() = Treino(
+        id = id,
+        nome = nome,
+        tipo = tipo,
+        duracaoMin = duracaoMin,
+        data = data,
+        observacoes = observacoes,
+    )
+}
+
+private fun Treino.toDto(userId: String) = TreinoDto(
+    id = id,
+    usuarioId = userId,
+    nome = nome,
+    tipo = tipo,
+    duracaoMin = duracaoMin,
+    data = data,
+    observacoes = observacoes,
 )

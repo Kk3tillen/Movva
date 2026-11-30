@@ -18,6 +18,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.StatusEnvio
+import br.com.movva.core.domain.avisoDeCache
 
 class TreinoRepositoryTest {
 
@@ -156,9 +159,12 @@ class TreinoRepositoryTest {
 
         val emissoes = repositorio.getTreinos().toList()
 
-        assertEquals(1, emissoes.size)
-        val sucesso = assertIs<TreinosResultado.Sucesso>(emissoes.first())
+        // 1ª emissão: cache na hora; 2ª: o mesmo cache, marcado como desatualizado com aviso
+        assertEquals(2, emissoes.size)
+        val sucesso = assertIs<TreinosResultado.Sucesso>(emissoes.last())
         assertEquals("t-cache", sucesso.treinos.first().id)
+        assertTrue(sucesso.desatualizado)
+        assertEquals(Falha.SemConexao().avisoDeCache(), sucesso.aviso)
     }
 
     @Test
@@ -175,7 +181,7 @@ class TreinoRepositoryTest {
         val emissoes = repositorio.getTreinos().toList()
 
         val erro = assertIs<TreinosResultado.Erro>(emissoes.last())
-        assertEquals("sem conexão", erro.mensagem)
+        assertEquals(Falha.SemConexao().mensagem, erro.mensagem)
     }
 
     @Test
@@ -196,7 +202,7 @@ class TreinoRepositoryTest {
             observacoes = null,
             exercicios = exerciciosExemplo(),
         )
-        assertTrue(salvoOffline.isSuccess)
+        assertIs<StatusEnvio.Pendente>(salvoOffline.getOrThrow())
         assertEquals(1, treinoLocal.getNaoSincronizados("user-1").size)
         assertTrue(treinoRemoto.inseridos.isEmpty())
 

@@ -1,8 +1,9 @@
 package br.com.movva.auth.data
 
 import br.com.movva.auth.domain.AuthRepository
-import br.com.movva.auth.domain.InvalidCredentialsException
 import br.com.movva.auth.domain.LoggedInUser
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.network.tentar
 import br.com.movva.shared.db.MovvaDatabase
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
@@ -19,14 +20,15 @@ class AuthRepositoryImpl(
     private val database: MovvaDatabase,
 ) : AuthRepository {
 
-    override suspend fun login(email: String, senha: String): Result<Unit> = runCatching {
+    override suspend fun login(email: String, senha: String): Result<Unit> = tentar {
+        // credenciais erradas: a RPC responde 200 com lista vazia
         val usuario = client.postgrest.rpc(
             "login_user",
             buildJsonObject {
                 put("p_email", email)
                 put("p_password", senha)
             }
-        ).decodeList<LoginRpcResult>().firstOrNull() ?: throw InvalidCredentialsException()
+        ).decodeList<LoginRpcResult>().firstOrNull() ?: throw Falha.CredenciaisInvalidas()
 
         withContext(Dispatchers.Default) {
             database.sessaoQueries.upsertSessao(

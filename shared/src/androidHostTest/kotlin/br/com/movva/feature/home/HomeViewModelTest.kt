@@ -6,6 +6,8 @@ import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietaRepository
 import br.com.movva.components.dieta.domain.DietasResultado
 import br.com.movva.components.dieta.domain.ItemRefeicao
+import br.com.movva.components.dieta.domain.RefeicaoSalva
+import br.com.movva.core.domain.StatusEnvio
 import br.com.movva.components.treino.domain.Exercicio
 import br.com.movva.components.treino.domain.Treino
 import br.com.movva.components.treino.domain.TreinoDetalhe
@@ -233,8 +235,8 @@ class HomeViewModelTest {
         var porMes: Map<Pair<Int, Int>, CheckInsMesResultado> = emptyMap(),
     ) : CheckInRepository {
         override suspend fun getCheckInDeHoje(): CheckIn? = checkInHoje
-        override suspend fun marcarTreinoFeito(data: String): Result<Unit> = Result.success(Unit)
-        override suspend fun marcarDietaSeguida(data: String): Result<Unit> = Result.success(Unit)
+        override suspend fun marcarTreinoFeito(data: String): Result<StatusEnvio> = Result.success(StatusEnvio.Enviado)
+        override suspend fun marcarDietaSeguida(data: String): Result<StatusEnvio> = Result.success(StatusEnvio.Enviado)
         override suspend fun getStreakAtual(): Int = streak
         override suspend fun getCheckInsDoMes(ano: Int, mes: Int): CheckInsMesResultado =
             porMes[ano to mes] ?: CheckInsMesResultado(emptyList())
@@ -244,9 +246,9 @@ class HomeViewModelTest {
         private val resultado: TreinosResultado,
     ) : TreinoRepository {
         override fun getTreinos(): Flow<TreinosResultado> = flowOf(resultado)
-        override suspend fun salvar(nome: String, tipo: String, duracaoMin: Int?, observacoes: String?, exercicios: List<Exercicio>): Result<Unit> = Result.success(Unit)
+        override suspend fun salvar(nome: String, tipo: String, duracaoMin: Int?, observacoes: String?, exercicios: List<Exercicio>): Result<StatusEnvio> = Result.success(StatusEnvio.Enviado)
         override suspend fun getTreinoDetalhe(id: String): Result<TreinoDetalhe> = Result.failure(NotImplementedError())
-        override suspend fun finalizarTreino(treinoId: String, exercicios: List<Exercicio>): Result<Unit> = Result.success(Unit)
+        override suspend fun finalizarTreino(treinoId: String, exercicios: List<Exercicio>): Result<StatusEnvio> = Result.success(StatusEnvio.Enviado)
     }
 
     private class FakeDietaRepository(
@@ -255,8 +257,8 @@ class HomeViewModelTest {
         override fun getDietas(): Flow<DietasResultado> = flowOf(resultado)
         override suspend fun getDieta(id: String): Result<Dieta> = Result.failure(NotImplementedError())
         override suspend fun getRefeicaoDeHoje(tipoRefeicao: String): Dieta? = null
-        override suspend fun salvarRefeicao(id: String?, tipoRefeicao: String, itens: List<ItemRefeicao>): Result<Dieta> = Result.failure(NotImplementedError())
-        override suspend fun marcarFeitaHoje(dietaId: String, feita: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun salvarRefeicao(id: String?, tipoRefeicao: String, itens: List<ItemRefeicao>): Result<RefeicaoSalva> = Result.failure(NotImplementedError())
+        override suspend fun marcarFeitaHoje(dietaId: String, feita: Boolean): Result<StatusEnvio> = Result.success(StatusEnvio.Enviado)
         override suspend fun getAlimentosFrequentes(limite: Int): List<String> = emptyList()
     }
 }

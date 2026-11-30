@@ -82,16 +82,25 @@ fun MainScreen(onLogout: () -> Unit) {
 private fun TreinosTab() {
     var treinoAbertoId by rememberSaveable { mutableStateOf<String?>(null) }
     var criandoTreino by rememberSaveable { mutableStateOf(false) }
+    var mensagemTreino by rememberSaveable { mutableStateOf<String?>(null) }
 
     val id = treinoAbertoId
     when {
-        criandoTreino -> NovoTreinoScreen(onVoltar = { criandoTreino = false })
+        criandoTreino -> NovoTreinoScreen(
+            onVoltar = { criandoTreino = false },
+            onSalvo = { aviso ->
+                mensagemTreino = aviso
+                criandoTreino = false
+            },
+        )
         id != null -> EscopoDeTela {
             TreinoDetalheScreen(treinoId = id, onVoltar = { treinoAbertoId = null })
         }
         else -> TreinosScreen(
             onTreinoClick = { treinoAbertoId = it.id },
             onNovoTreinoClick = { criandoTreino = true },
+            mensagem = mensagemTreino,
+            onMensagemMostrada = { mensagemTreino = null },
         )
     }
 }

@@ -6,6 +6,7 @@ import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+// Todas as chamadas podem lançar exceções do supabase-kt/Ktor; o repositório as traduz para Falha.
 interface CheckInRemoteDataSource {
     suspend fun upsert(userId: String, checkIn: CheckIn)
     suspend fun getCheckInDoDia(userId: String, data: String): CheckIn?
@@ -42,13 +43,7 @@ class CheckInRemoteDataSourceImpl(
                 }
             }
             .decodeSingleOrNull<CheckInDto>()
-            ?.let {
-                CheckIn(
-                    data = it.data,
-                    treinoFeito = it.treinoFeito,
-                    dietaSeguida = it.dietaSeguida,
-                )
-            }
+            ?.toDomain()
 
     override suspend fun getRecentes(userId: String, desde: String): List<CheckIn> =
         supabaseClient.from("check_ins")

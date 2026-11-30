@@ -4,7 +4,6 @@ import app.cash.turbine.test
 import br.com.movva.auth.AuthGateViewModel
 import br.com.movva.auth.LoginViewModel
 import br.com.movva.auth.StartDestination
-import br.com.movva.auth.domain.InvalidCredentialsException
 import br.com.movva.components.dieta.domain.CatalogoAlimentos
 import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietasResultado
@@ -54,6 +53,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import br.com.movva.core.domain.Falha
+import kotlin.test.assertNotEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewModelsTurbineTest {
@@ -188,8 +189,8 @@ class ViewModelsTurbineTest {
     fun treinoDetalheViewModel_trataFalhaDeCargaTentarDeNovoEFalhaAoFinalizar() = runTest(testDispatcher) {
         val repo = FakeTreinoRepository(
             detalhePorId = mutableMapOf("t1" to detalheExemplo),
-            erroDetalhe = "Erro ao buscar exercícios",
-            erroFinalizar = "Falha ao gravar execução",
+            erroDetalhe = Falha.SemConexao(),
+            erroFinalizar = IllegalStateException("SQLiteFullException: disco cheio"),
             atrasoMs = 80L,
         )
         val vm = TreinoDetalheViewModel("t1", repo)
@@ -197,7 +198,7 @@ class ViewModelsTurbineTest {
         vm.uiState.test {
             assertIs<TreinoDetalheUiState.Loading>(awaitItem())
             val erroCarga = assertIs<TreinoDetalheUiState.Erro>(awaitItem())
-            assertEquals("Erro ao buscar exercícios", erroCarga.mensagem)
+            assertEquals(Falha.SemConexao().mensagem, erroCarga.mensagem)
 
             // Tentar novamente com sucesso
             repo.erroDetalhe = null
@@ -214,7 +215,7 @@ class ViewModelsTurbineTest {
 
             val aposFalhaFinalizar = assertIs<TreinoDetalheUiState.Dados>(awaitItem())
             assertFalse(aposFalhaFinalizar.finalizando)
-            assertEquals("Falha ao gravar execução", aposFalhaFinalizar.erroFinalizar)
+            assertEquals("Não foi possível finalizar o treino", aposFalhaFinalizar.erroFinalizar)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -304,7 +305,7 @@ class ViewModelsTurbineTest {
     @Test
     fun loginEAuthGateViewModel_tratamCadaFalhaESucesso() = runTest(testDispatcher) {
         val authRepo = FakeAuthRepository(
-            erroLogin = InvalidCredentialsException(),
+            erroLogin = Falha.CredenciaisInvalidas(),
             atrasoMs = 60L,
         )
         val loginVm = LoginViewModel(authRepo)
@@ -329,11 +330,26 @@ class ViewModelsTurbineTest {
             assertFalse(estadoCredencialInvalida.isLoading)
             assertEquals("E-mail ou senha inválidos", estadoCredencialInvalida.errorMessage)
 
-            // Falha de rede
-            authRepo.erroLogin = RuntimeException("Unable to resolve host")
+            // Sem conexão
+            authRepo.erroLogin = Falha.SemConexao()
             loginVm.login { sucessoChamado = true }
             assertTrue(awaitItem().isLoading)
-            assertEquals("Falha de conexão. Verifique sua internet e tente novamente", awaitItem().errorMessage)
+            val semConexao = awaitItem().errorMessage
+            assertEquals("Sem conexão com a internet. Verifique sua rede e tente novamente", semConexao)
+
+            // Servidor respondeu 500: mensagem diferente da falta de conexão
+            authRepo.erroLogin = Falha.RespostaInvalida(500)
+            loginVm.login { sucessoChamado = true }
+            assertTrue(awaitItem().isLoading)
+            val servidorComProblema = awaitItem().errorMessage
+            assertEquals("O servidor está com problemas. Tente novamente em alguns minutos", servidorComProblema)
+            assertNotEquals(semConexao, servidorComProblema)
+
+            // Erro não traduzido: não mostra o texto cru da exceção
+            authRepo.erroLogin = RuntimeException("java.net.SocketException: detalhe interno")
+            loginVm.login { sucessoChamado = true }
+            assertTrue(awaitItem().isLoading)
+            assertEquals("Não foi possível entrar. Tente novamente", awaitItem().errorMessage)
 
             // Sucesso
             authRepo.erroLogin = null
@@ -367,7 +383,7 @@ class ViewModelsTurbineTest {
         )
         val repo = FakeDietaRepository(
             dietasPorId = mutableMapOf("d-edit" to dieta),
-            erroGetDieta = "Refeição indisponível",
+            erroGetDieta = Falha.NaoEncontrado("Refeição não encontrada"),
             atrasoMs = 80L,
         )
         val vm = RegistrarRefeicaoViewModel(RegistrarRefeicaoArgs(dietaId = "d-edit"), repo)
@@ -375,7 +391,7 @@ class ViewModelsTurbineTest {
         vm.uiState.test {
             assertIs<RegistrarRefeicaoUiState.Carregando>(awaitItem())
             val erro = assertIs<RegistrarRefeicaoUiState.Erro>(awaitItem())
-            assertEquals("Refeição indisponível", erro.mensagem)
+            assertEquals("Refeição não encontrada", erro.mensagem)
 
             repo.erroGetDieta = null
             vm.carregarRefeicao("d-edit")
@@ -390,7 +406,7 @@ class ViewModelsTurbineTest {
     @Test
     fun treinoViewModel_salvarValidaErrosTrataFalhaESalvaComSucesso() = runTest(testDispatcher) {
         val repo = FakeTreinoRepository(
-            erroSalvar = "Sem conexão com o servidor",
+            erroSalvar = IllegalStateException("SQLiteFullException: disco cheio"),
             atrasoMs = 60L,
         )
         val vm = TreinoViewModel(repo)
@@ -423,7 +439,8 @@ class ViewModelsTurbineTest {
             assertTrue(awaitItem().salvando)
             val aposFalha = awaitItem()
             assertFalse(aposFalha.salvando)
-            assertEquals("Sem conexão com o servidor", aposFalha.erroGeral)
+            // erro inesperado: mensagem própria da tela, nunca o texto cru da exceção
+            assertEquals("Não foi possível salvar o treino", aposFalha.erroGeral)
             assertEquals("Treino A", aposFalha.form.nome)
 
             // Limpa erro e salva com sucesso
@@ -450,7 +467,7 @@ class ViewModelsTurbineTest {
         )
         val repo = FakeDietaRepository(
             refeicaoDeHojePorTipo = mutableMapOf("Almoço" to existente),
-            erroSalvar = "Falha de conexão",
+            erroSalvar = IllegalStateException("SQLiteFullException: disco cheio"),
             atrasoMs = 50L,
         )
         val vm = RegistrarRefeicaoViewModel(
@@ -486,7 +503,7 @@ class ViewModelsTurbineTest {
             assertTrue(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).salvando)
             val aposErro = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
             assertFalse(aposErro.salvando)
-            assertEquals("Falha de conexão", aposErro.erro)
+            assertEquals("Não foi possível salvar a refeição", aposErro.erro)
             assertEquals(1, aposErro.itens.size)
 
             // Tenta novamente criando outra com sucesso
@@ -503,9 +520,9 @@ class ViewModelsTurbineTest {
         }
     }
 
-    // 12) LoginViewModel: cobre também erro de e-mail não confirmado e falha genérica
+    // 12) LoginViewModel: erros não traduzidos nunca aparecem crus na tela
     @Test
-    fun loginViewModel_cobreEmailNaoConfirmadoEErroGenerico() = runTest(testDispatcher) {
+    fun loginViewModel_erroNaoTraduzidoMostraMensagemGenerica() = runTest(testDispatcher) {
         val authRepo = FakeAuthRepository(
             erroLogin = RuntimeException("Email not confirmed"),
             atrasoMs = 50L,
@@ -521,7 +538,7 @@ class ViewModelsTurbineTest {
 
             vm.login {}
             assertTrue(awaitItem().isLoading)
-            assertEquals("Confirme seu e-mail antes de entrar", awaitItem().errorMessage)
+            assertEquals("Não foi possível entrar. Tente novamente", awaitItem().errorMessage)
 
             authRepo.erroLogin = IllegalStateException("Erro inesperado 500")
             vm.login {}
@@ -611,7 +628,7 @@ class ViewModelsTurbineTest {
         val authRepo = FakeAuthRepository(atrasoMs = 40L)
         val checkInRepo = FakeCheckInRepository(
             streak = 0,
-            erroLeitura = "Erro ao buscar sequência",
+            erroLeitura = Falha.RespostaInvalida(500),
             atrasoMs = 40L,
         )
         val vm = CheckInViewModel(checkInRepo, authRepo)
@@ -619,7 +636,7 @@ class ViewModelsTurbineTest {
         vm.uiState.test {
             assertIs<CheckInUiState.Carregando>(awaitItem())
             val erro = assertIs<CheckInUiState.Erro>(awaitItem())
-            assertEquals("Erro ao buscar sequência", erro.mensagem)
+            assertEquals(Falha.RespostaInvalida().mensagem, erro.mensagem)
 
             // Tentar novamente com streak 0 -> Vazio
             checkInRepo.erroLeitura = null

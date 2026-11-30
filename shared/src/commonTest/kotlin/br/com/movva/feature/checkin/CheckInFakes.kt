@@ -5,6 +5,7 @@ import br.com.movva.auth.domain.LoggedInUser
 import br.com.movva.feature.checkin.data.CheckInLocalDataSource
 import br.com.movva.feature.checkin.data.CheckInRemoteDataSource
 import br.com.movva.feature.checkin.domain.CheckIn
+import br.com.movva.fakes.erroSemConexao
 
 class FakeAuthRepository(
     private var usuario: LoggedInUser? = LoggedInUser(id = "user-1", nome = "Teste", userTag = "@teste"),
@@ -49,6 +50,8 @@ class FakeCheckInLocalDataSource : CheckInLocalDataSource {
 class FakeCheckInRemoteDataSource(
     var falharAoEnviar: Boolean = false,
     var falharAoLer: Boolean = false,
+    // qual falha simular: sem conexão (padrão) ou resposta inválida
+    var erro: () -> Exception = ::erroSemConexao,
 ) : CheckInRemoteDataSource {
     val enviados = mutableListOf<CheckIn>()
     private val remoto = mutableMapOf<Pair<String, String>, CheckIn>()
@@ -58,25 +61,25 @@ class FakeCheckInRemoteDataSource(
     }
 
     override suspend fun upsert(userId: String, checkIn: CheckIn) {
-        if (falharAoEnviar) throw RuntimeException("sem conexão")
+        if (falharAoEnviar) throw erro()
         enviados.add(checkIn)
         remoto[userId to checkIn.data] = checkIn
     }
 
     override suspend fun getCheckInDoDia(userId: String, data: String): CheckIn? {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return remoto[userId to data]
     }
 
     override suspend fun getRecentes(userId: String, desde: String): List<CheckIn> {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return remoto.entries
             .filter { (chave, checkIn) -> chave.first == userId && checkIn.data >= desde }
             .map { it.value }
     }
 
     override suspend fun getPorIntervalo(userId: String, inicio: String, fim: String): List<CheckIn> {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return remoto.entries
             .filter { (chave, checkIn) -> chave.first == userId && checkIn.data in inicio..fim }
             .map { it.value }

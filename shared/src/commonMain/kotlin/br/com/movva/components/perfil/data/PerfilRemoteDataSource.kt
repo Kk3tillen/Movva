@@ -20,7 +20,7 @@ class PerfilRemoteDataSourceImpl(
                 filter { eq("id", userId) }
             }
             .decodeSingle<PerfilDto>()
-        return Perfil(nome = dto.nome, userTag = dto.userTag, avatarId = dto.avatarId.orEmpty())
+        return dto.toDomain()
     }
 }
 
@@ -29,4 +29,6 @@ private data class PerfilDto(
     @SerialName("name") val nome: String,
     @SerialName("user_tag") val userTag: String,
     @SerialName("avatar_id") val avatarId: String? = null
-)
+) {
+    fun toDomain() = Perfil(nome = nome, userTag = userTag, avatarId = avatarId.orEmpty())
+}

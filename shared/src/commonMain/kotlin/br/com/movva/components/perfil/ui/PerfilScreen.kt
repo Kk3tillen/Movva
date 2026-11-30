@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.movva.core.clipboard.ClipboardManager
 import br.com.movva.core.theme.MovvaTheme
+import br.com.movva.core.ui.AvisoDesatualizado
 import coil3.compose.SubcomposeAsyncImage
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -113,14 +114,19 @@ fun PerfilContent(
                     }
                 }
 
-                is PerfilUiState.Dados -> PerfilConteudo(
-                    nome = state.nome,
-                    userTag = state.userTag,
-                    avatarUrl = state.avatarUrl,
-                    onCopiar = { onCopiar(state.userTag) },
-                    onLogout = onLogout,
-                    snackbarHostState = snackbarHostState
-                )
+                is PerfilUiState.Dados -> {
+                    PerfilConteudo(
+                        nome = state.nome,
+                        userTag = state.userTag,
+                        avatarUrl = state.avatarUrl,
+                        onCopiar = { onCopiar(state.userTag) },
+                        onLogout = onLogout,
+                        snackbarHostState = snackbarHostState
+                    )
+                    state.aviso?.let {
+                        AvisoDesatualizado(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+                    }
+                }
             }
         }
     }

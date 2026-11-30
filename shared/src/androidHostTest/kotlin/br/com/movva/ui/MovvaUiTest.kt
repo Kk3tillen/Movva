@@ -20,7 +20,6 @@ import br.com.movva.auth.AuthGateViewModel
 import br.com.movva.auth.LoginScreen
 import br.com.movva.auth.LoginViewModel
 import br.com.movva.auth.domain.AuthRepository
-import br.com.movva.auth.domain.InvalidCredentialsException
 import br.com.movva.components.dieta.domain.CatalogoAlimentos
 import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietaRepository
@@ -77,6 +76,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import br.com.movva.core.domain.Falha
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -328,7 +328,7 @@ class MovvaUiTest {
     @Test
     fun novoTreinoScreen_bloqueiaFormularioInvalidoESalvaFormularioValido() {
         val treinoRepo = FakeTreinoRepository(
-            erroSalvar = "Falha de conexão ao salvar",
+            erroSalvar = IllegalStateException("SQLiteFullException: disco cheio"),
             atrasoMs = 40L,
         )
         val vm = TreinoViewModel(treinoRepo)
@@ -370,7 +370,7 @@ class MovvaUiTest {
         // Falha ao salvar mostra erro geral e mantém os campos preenchidos
         composeTestRule.onNodeWithText("Salvar treino").performScrollTo().performClick()
         sincronizarUi()
-        composeTestRule.onNodeWithText("Falha de conexão ao salvar").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Não foi possível salvar o treino").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Treino Superior").assertIsDisplayed()
 
         // Limpa erro e salva com sucesso
@@ -387,7 +387,7 @@ class MovvaUiTest {
     @Test
     fun loginScreen_exibeErrosDeValidacaoCredenciaisEConcluiLoginValido() {
         val authRepo = FakeAuthRepository(
-            erroLogin = InvalidCredentialsException(),
+            erroLogin = Falha.CredenciaisInvalidas(),
             atrasoMs = 40L,
         )
         val vm = LoginViewModel(authRepo)
@@ -418,11 +418,17 @@ class MovvaUiTest {
         sincronizarUi()
         composeTestRule.onNodeWithText("E-mail ou senha inválidos").assertIsDisplayed()
 
-        // Erro de conexão
-        authRepo.erroLogin = RuntimeException("Unable to resolve host")
+        // Sem conexão
+        authRepo.erroLogin = Falha.SemConexao()
         composeTestRule.onNodeWithText("Entrar").performClick()
         sincronizarUi()
-        composeTestRule.onNodeWithText("Falha de conexão. Verifique sua internet e tente novamente").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sem conexão com a internet. Verifique sua rede e tente novamente").assertIsDisplayed()
+
+        // Servidor com erro 500: outra mensagem
+        authRepo.erroLogin = Falha.RespostaInvalida(500)
+        composeTestRule.onNodeWithText("Entrar").performClick()
+        sincronizarUi()
+        composeTestRule.onNodeWithText("O servidor está com problemas. Tente novamente em alguns minutos").assertIsDisplayed()
 
         // Corrige resposta no fake e entra com sucesso
         authRepo.erroLogin = null
@@ -561,8 +567,8 @@ class MovvaUiTest {
         )
         val treinoRepo = FakeTreinoRepository(
             detalhePorId = mutableMapOf("t1" to detalheVazio),
-            erroDetalhe = "Erro ao carregar exercícios",
-            erroFinalizar = "Erro ao enviar execução",
+            erroDetalhe = Falha.SemConexao(),
+            erroFinalizar = IllegalStateException("SQLiteFullException: disco cheio"),
             atrasoMs = 40L,
         )
         val vm = TreinoDetalheViewModel("t1", treinoRepo)
@@ -576,7 +582,7 @@ class MovvaUiTest {
         composeTestRule.onNodeWithContentDescription("Carregando treino").assertIsDisplayed()
 
         sincronizarUi()
-        composeTestRule.onNodeWithText("Erro ao carregar exercícios").assertIsDisplayed()
+        composeTestRule.onNodeWithText(Falha.SemConexao().mensagem).assertIsDisplayed()
 
         // Tentar novamente -> Vazio
         treinoRepo.erroDetalhe = null
@@ -598,7 +604,7 @@ class MovvaUiTest {
         // Falha ao finalizar mantém dados na tela
         composeTestRule.onNodeWithText("Finalizar treino").assertIsDisplayed().performClick()
         sincronizarUi()
-        composeTestRule.onNodeWithText("Erro ao enviar execução").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Não foi possível finalizar o treino").assertIsDisplayed()
         composeTestRule.onNodeWithText("Agachamento").assertIsDisplayed()
 
         // Finaliza com sucesso -> mostra ✓ Feito hoje
@@ -624,8 +630,8 @@ class MovvaUiTest {
         )
         val dietaRepo = FakeDietaRepository(
             dietasPorId = mutableMapOf("d-edit" to dietaExistente),
-            erroGetDieta = "Não foi possível carregar a refeição",
-            erroSalvar = "Sem conexão ao salvar refeição",
+            erroGetDieta = Falha.NaoEncontrado("Refeição não encontrada"),
+            erroSalvar = IllegalStateException("SQLiteFullException: disco cheio"),
             atrasoMs = 30L,
         )
         val vm = RegistrarRefeicaoViewModel(RegistrarRefeicaoArgs(dietaId = "d-edit"), dietaRepo)
@@ -645,7 +651,7 @@ class MovvaUiTest {
         composeTestRule.onNodeWithContentDescription("Carregando refeição").assertIsDisplayed()
 
         sincronizarUi()
-        composeTestRule.onNodeWithText("Não foi possível carregar a refeição").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Refeição não encontrada").assertIsDisplayed()
 
         // Tentar novamente carrega a refeição com os 2 itens
         dietaRepo.erroGetDieta = null
@@ -673,7 +679,7 @@ class MovvaUiTest {
         // Falha ao salvar mantém o item restante na lista
         composeTestRule.onNodeWithText("Salvar refeição").performClick()
         sincronizarUi()
-        composeTestRule.onNodeWithText("Sem conexão ao salvar refeição").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Não foi possível salvar a refeição").assertIsDisplayed()
         composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText("Adicionados (1)"))
         composeTestRule.onNodeWithText("Adicionados (1)").assertIsDisplayed()
 

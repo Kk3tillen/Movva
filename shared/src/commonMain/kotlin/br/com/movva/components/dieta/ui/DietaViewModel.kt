@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietaRepository
 import br.com.movva.components.dieta.domain.DietasResultado
+import br.com.movva.core.domain.aviso
+import br.com.movva.core.domain.mensagemParaUsuario
 import br.com.movva.core.util.dataDeHojeIso
 import br.com.movva.feature.checkin.domain.CheckInRepository
 import kotlinx.coroutines.Job
@@ -25,6 +27,8 @@ sealed interface DietasUiState {
         val selecionadas: Set<String> = emptySet(),
         val finalizando: Boolean = false,
         val dietaSeguidaHoje: Boolean = false,
+        // aviso != null: a lista veio do aparelho porque o servidor falhou
+        val aviso: String? = null,
     ) : DietasUiState
     data class Erro(val mensagem: String) : DietasUiState
 }
@@ -60,6 +64,7 @@ class DietaViewModel(
                                 dietas = resultado.dietas,
                                 selecionadas = selecionadasAtuais,
                                 dietaSeguidaHoje = dietaSeguidaHoje,
+                                aviso = resultado.aviso,
                             )
                         }
                     }
@@ -92,11 +97,11 @@ class DietaViewModel(
 
         viewModelScope.launch {
             val hoje = dataDeHojeIso()
-            for (dietaId in estado.selecionadas) {
-                dietaRepository.marcarFeitaHoje(dietaId, true)
+            val avisosEnvio = estado.selecionadas.mapNotNull { dietaId ->
+                dietaRepository.marcarFeitaHoje(dietaId, true).getOrNull()?.aviso
             }
             checkInRepository.marcarDietaSeguida(hoje)
-                .onSuccess {
+                .onSuccess { status ->
                     _dietasState.update {
                         if (it is DietasUiState.Dados) {
                             it.copy(
@@ -107,11 +112,15 @@ class DietaViewModel(
                         } else it
                     }
                     carregarDietas()
-                    _mensagens.emit("🔥 Check-in de dieta concluído! Streak mantido.")
+                    val avisoEnvio = avisosEnvio.firstOrNull() ?: status.aviso
+                    _mensagens.emit(
+                        if (avisoEnvio == null) "🔥 Check-in de dieta concluído! Streak mantido."
+                        else "🔥 Check-in de dieta concluído. $avisoEnvio"
+                    )
                 }
                 .onFailure { e ->
                     _dietasState.update { if (it is DietasUiState.Dados) it.copy(finalizando = false) else it }
-                    _mensagens.emit(e.message ?: "Não foi possível registrar o check-in")
+                    _mensagens.emit(e.mensagemParaUsuario("Não foi possível registrar o check-in"))
                 }
         }
     }

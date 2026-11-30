@@ -6,6 +6,7 @@ import br.com.movva.components.treino.data.TreinoLocalDataSource
 import br.com.movva.components.treino.data.TreinoRemoteDataSource
 import br.com.movva.components.treino.domain.Exercicio
 import br.com.movva.components.treino.domain.Treino
+import br.com.movva.fakes.erroSemConexao
 
 class FakeTreinoLocalDataSource : TreinoLocalDataSource {
     private val salvos = mutableMapOf<String, Treino>()
@@ -81,38 +82,48 @@ class FakeTreinoLocalDataSource : TreinoLocalDataSource {
 class FakeTreinoRemoteDataSource(
     var falharAoEnviar: Boolean = false,
     var falharAoLer: Boolean = false,
+    // qual falha simular: sem conexão (padrão) ou resposta inválida
+    var erro: () -> Exception = ::erroSemConexao,
+    // falha só no envio de exercícios (o treino em si sobe normalmente)
+    var falharExercicios: Boolean = false,
 ) : TreinoRemoteDataSource {
+    // upsert pelo id, como no Supabase: reenviar não duplica
     val inseridos = mutableListOf<Treino>()
+    var chamadasUpsert = 0
     val exerciciosEnviados = mutableListOf<ExercicioDoTreino>()
     val execucoesEnviadas = mutableListOf<ExecucaoTreino>()
 
-    override suspend fun inserir(userId: String, treino: Treino) {
-        if (falharAoEnviar) throw RuntimeException("sem conexão")
+    override suspend fun upsert(userId: String, treino: Treino) {
+        if (falharAoEnviar) throw erro()
+        chamadasUpsert++
+        inseridos.removeAll { it.id == treino.id }
         inseridos.add(treino)
     }
 
     override suspend fun getTreinos(userId: String): List<Treino> {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return inseridos.toList()
     }
 
     override suspend fun upsertExercicios(userId: String, exercicios: List<ExercicioDoTreino>) {
-        if (falharAoEnviar) throw RuntimeException("sem conexão")
+        if (falharAoEnviar || falharExercicios) throw erro()
+        val ids = exercicios.map { it.exercicio.id }.toSet()
+        exerciciosEnviados.removeAll { it.exercicio.id in ids }
         exerciciosEnviados.addAll(exercicios)
     }
 
     override suspend fun getExercicios(treinoId: String): List<Exercicio> {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return exerciciosEnviados.filter { it.treinoId == treinoId }.map { it.exercicio }
     }
 
     override suspend fun upsertExecucao(userId: String, execucao: ExecucaoTreino) {
-        if (falharAoEnviar) throw RuntimeException("sem conexão")
+        if (falharAoEnviar) throw erro()
         execucoesEnviadas.add(execucao)
     }
 
     override suspend fun getExecucoes(userId: String): List<ExecucaoTreino> {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return execucoesEnviadas.toList()
     }
 }

@@ -4,6 +4,7 @@ import br.com.movva.components.dieta.data.DietaLocalDataSource
 import br.com.movva.components.dieta.data.DietaRemoteDataSource
 import br.com.movva.components.dieta.data.RefeicaoFeita
 import br.com.movva.components.dieta.domain.Dieta
+import br.com.movva.fakes.erroSemConexao
 
 class FakeDietaLocalDataSource : DietaLocalDataSource {
     private val salvos = mutableMapOf<String, Dieta>()
@@ -55,23 +56,25 @@ class FakeDietaLocalDataSource : DietaLocalDataSource {
 class FakeDietaRemoteDataSource(
     var falharAoEnviar: Boolean = false,
     var falharAoLer: Boolean = false,
+    // qual falha simular: sem conexão (padrão) ou resposta inválida
+    var erro: () -> Exception = ::erroSemConexao,
 ) : DietaRemoteDataSource {
     val inseridas = mutableListOf<Dieta>()
     val ultimasFeitasEnviadas = mutableMapOf<String, String?>()
 
     override suspend fun upsert(userId: String, dieta: Dieta) {
-        if (falharAoEnviar) throw RuntimeException("sem conexão")
+        if (falharAoEnviar) throw erro()
         inseridas.removeAll { it.id == dieta.id }
         inseridas.add(dieta)
     }
 
     override suspend fun getDietas(userId: String): List<Dieta> {
-        if (falharAoLer) throw RuntimeException("sem conexão")
+        if (falharAoLer) throw erro()
         return inseridas.toList()
     }
 
     override suspend fun marcarUltimaVezFeita(dietaId: String, data: String?) {
-        if (falharAoEnviar) throw RuntimeException("sem conexão")
+        if (falharAoEnviar) throw erro()
         ultimasFeitasEnviadas[dietaId] = data
     }
 }

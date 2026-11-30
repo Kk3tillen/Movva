@@ -1,6 +1,12 @@
 package br.com.movva.feature.checkin.data
 
 import br.com.movva.auth.domain.AuthRepository
+import br.com.movva.core.domain.Falha
+import br.com.movva.core.domain.StatusEnvio
+import br.com.movva.core.domain.avisoDeCache
+import br.com.movva.core.network.enviarOuDeixarPendente
+import br.com.movva.core.network.paraFalha
+import br.com.movva.core.network.tentar
 import br.com.movva.core.util.dataDeHojeIso
 import br.com.movva.core.util.diaAnteriorIso
 import br.com.movva.core.util.diasNoMes
@@ -24,17 +30,14 @@ class CheckInRepositoryImpl(
 
         val local = localDataSource.getCheckInDoDia(userId, hoje)
 
-        try {
+        // sem conexão, vale o que está no aparelho
+        val remoto = tentar {
             enviarPendentes(userId)
-            val remoto = remoteDataSource.getCheckInDoDia(userId, hoje)
-            if (remoto != null) {
-                localDataSource.salvar(userId, remoto, sincronizado = true)
-                return remoto
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("CHECKIN_SYNC_ERRO: ${e.message}")
+            remoteDataSource.getCheckInDoDia(userId, hoje)
+        }.getOrNull()
+        if (remoto != null) {
+            localDataSource.salvar(userId, remoto, sincronizado = true)
+            return remoto
         }
 
         return local
@@ -63,21 +66,15 @@ class CheckInRepositoryImpl(
         return dias
     }
 
-    private suspend fun sincronizarRecentes(userId: String): Boolean {
-        return try {
+    // devolve a falha quando não conseguiu atualizar pelo servidor (os dados do aparelho continuam valendo)
+    private suspend fun sincronizarRecentes(userId: String): Falha? =
+        tentar {
             enviarPendentes(userId)
             val desde = dataMaisAntigaDaJanela()
             remoteDataSource.getRecentes(userId, desde).forEach { checkIn ->
                 localDataSource.salvar(userId, checkIn, sincronizado = true)
             }
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("CHECKIN_SYNC_ERRO: ${e.message}")
-            false
-        }
-    }
+        }.exceptionOrNull() as Falha?
 
     override suspend fun getCheckInsDoMes(ano: Int, mes: Int): CheckInsMesResultado {
         val userId = authRepository.currentUser()?.id ?: return CheckInsMesResultado(emptyList())
@@ -87,12 +84,12 @@ class CheckInRepositoryImpl(
 
         val dentroDaJanela = fim >= dataMaisAntigaDaJanela()
         if (dentroDaJanela) {
-            val sincronizou = sincronizarRecentes(userId)
+            val falha = sincronizarRecentes(userId)
             val locais = localDataSource.getCheckInsNoIntervalo(userId, inicio, fim)
             return CheckInsMesResultado(
                 checkIns = locais,
-                cacheDesatualizado = !sincronizou,
-                erroRede = if (!sincronizou) "Não foi possível atualizar do servidor. Exibindo dados em cache." else null,
+                cacheDesatualizado = falha != null,
+                erroRede = falha?.avisoDeCache(),
             )
         }
 
@@ -106,12 +103,12 @@ class CheckInRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("CHECKIN_MES_ERRO: ${e.message}")
+            val falha = e.paraFalha()
             val locais = localDataSource.getCheckInsNoIntervalo(userId, inicio, fim)
             CheckInsMesResultado(
                 checkIns = locais,
                 cacheDesatualizado = true,
-                erroRede = "Não foi possível carregar este mês do servidor.",
+                erroRede = if (locais.isEmpty()) falha.mensagem else falha.avisoDeCache(),
             )
         }
     }
@@ -122,9 +119,8 @@ class CheckInRepositoryImpl(
         return data
     }
 
-    override suspend fun marcarTreinoFeito(data: String): Result<Unit> = runCatching {
-        val userId = authRepository.currentUser()?.id
-            ?: throw IllegalStateException("Nenhum usuário autenticado")
+    override suspend fun marcarTreinoFeito(data: String): Result<StatusEnvio> = tentar {
+        val userId = usuarioId()
 
         // preserva a dieta já marcada para o dia, se houver
         val existente = localDataSource.getCheckInDoDia(userId, data)
@@ -137,9 +133,8 @@ class CheckInRepositoryImpl(
         salvarESincronizar(userId, checkIn)
     }
 
-    override suspend fun marcarDietaSeguida(data: String): Result<Unit> = runCatching {
-        val userId = authRepository.currentUser()?.id
-            ?: throw IllegalStateException("Nenhum usuário autenticado")
+    override suspend fun marcarDietaSeguida(data: String): Result<StatusEnvio> = tentar {
+        val userId = usuarioId()
 
         // preserva o treino já marcado para o dia, se houver
         val existente = localDataSource.getCheckInDoDia(userId, data)
@@ -152,18 +147,17 @@ class CheckInRepositoryImpl(
         salvarESincronizar(userId, checkIn)
     }
 
-    private suspend fun salvarESincronizar(userId: String, checkIn: CheckIn) {
+    private suspend fun usuarioId(): String =
+        authRepository.currentUser()?.id ?: throw Falha.NaoAutenticado()
+
+    private suspend fun salvarESincronizar(userId: String, checkIn: CheckIn): StatusEnvio {
         // 1) salva local primeiro: o check-in nunca se perde
         localDataSource.salvar(userId, checkIn, sincronizado = false)
 
-        // 2) tenta enviar; se falhar, fica pendente e é reenviado na próxima carga
-        try {
+        // 2) tenta enviar (upsert por usuario_id,data,grupo_id); se falhar, fica pendente
+        return enviarOuDeixarPendente {
             remoteDataSource.upsert(userId, checkIn)
             localDataSource.marcarSincronizado(userId, checkIn.data)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("CHECKIN_SYNC_ERRO: ${e.message}")
         }
     }
 

@@ -6,9 +6,8 @@ data class LoggedInUser(
     val userTag: String,
 )
 
-class InvalidCredentialsException : Exception("invalid_credentials")
-
 interface AuthRepository {
+    /** Falha com [br.com.movva.core.domain.Falha] (credenciais inválidas, sem conexão, resposta inválida). */
     suspend fun login(email: String, senha: String): Result<Unit>
     suspend fun logout()
     suspend fun currentUser(): LoggedInUser?
