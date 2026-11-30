@@ -2,14 +2,14 @@ package br.com.movva.feature.home.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import br.com.movva.auth.AuthRepository
-import br.com.movva.components.dieta.data.DietaRepository
-import br.com.movva.components.dieta.data.DietasResultado
+import br.com.movva.auth.domain.AuthRepository
 import br.com.movva.components.dieta.domain.Dieta
-import br.com.movva.components.treino.data.TreinoRepository
-import br.com.movva.components.treino.data.TreinosResultado
+import br.com.movva.components.dieta.domain.DietaRepository
+import br.com.movva.components.dieta.domain.DietasResultado
+import br.com.movva.components.treino.domain.TreinoRepository
+import br.com.movva.components.treino.domain.TreinosResultado
 import br.com.movva.core.util.dataDeHojeIso
-import br.com.movva.feature.checkin.data.CheckInRepository
+import br.com.movva.feature.checkin.domain.CheckInRepository
 import br.com.movva.feature.home.domain.mesAnteriorDe
 import br.com.movva.feature.home.domain.montarCalendarioMes
 import br.com.movva.feature.home.domain.proximoMesDe

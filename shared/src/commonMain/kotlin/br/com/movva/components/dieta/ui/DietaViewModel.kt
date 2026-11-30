@@ -2,11 +2,11 @@ package br.com.movva.components.dieta.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import br.com.movva.components.dieta.data.DietaRepository
-import br.com.movva.components.dieta.data.DietasResultado
 import br.com.movva.components.dieta.domain.Dieta
+import br.com.movva.components.dieta.domain.DietaRepository
+import br.com.movva.components.dieta.domain.DietasResultado
 import br.com.movva.core.util.dataDeHojeIso
-import br.com.movva.feature.checkin.data.CheckInRepository
+import br.com.movva.feature.checkin.domain.CheckInRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 
 sealed interface DietasUiState {
     data object Loading : DietasUiState
+    data object Vazio : DietasUiState
     data class Dados(
         val dietas: List<Dieta>,
         val selecionadas: Set<String> = emptySet(),
@@ -43,6 +44,7 @@ class DietaViewModel(
 
     fun carregarDietas() {
         listaJob?.cancel()
+        _dietasState.value = DietasUiState.Loading
         listaJob = viewModelScope.launch {
             val checkInHoje = checkInRepository.getCheckInDeHoje()
             val dietaSeguidaHoje = checkInHoje?.dietaSeguida == true
@@ -50,12 +52,16 @@ class DietaViewModel(
             dietaRepository.getDietas().collect { resultado ->
                 _dietasState.value = when (resultado) {
                     is DietasResultado.Sucesso -> {
-                        val selecionadasAtuais = (_dietasState.value as? DietasUiState.Dados)?.selecionadas ?: emptySet()
-                        DietasUiState.Dados(
-                            dietas = resultado.dietas,
-                            selecionadas = selecionadasAtuais,
-                            dietaSeguidaHoje = dietaSeguidaHoje,
-                        )
+                        if (resultado.dietas.isEmpty()) {
+                            DietasUiState.Vazio
+                        } else {
+                            val selecionadasAtuais = (_dietasState.value as? DietasUiState.Dados)?.selecionadas ?: emptySet()
+                            DietasUiState.Dados(
+                                dietas = resultado.dietas,
+                                selecionadas = selecionadasAtuais,
+                                dietaSeguidaHoje = dietaSeguidaHoje,
+                            )
+                        }
                     }
                     is DietasResultado.Erro -> DietasUiState.Erro(resultado.mensagem)
                 }

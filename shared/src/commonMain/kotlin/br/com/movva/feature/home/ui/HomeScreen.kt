@@ -28,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -96,7 +98,10 @@ fun HomeContent(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = colors.primary)
+                        CircularProgressIndicator(
+                            color = colors.primary,
+                            modifier = Modifier.semantics { contentDescription = "Carregando início" },
+                        )
                     }
                 }
 
@@ -125,6 +130,11 @@ fun HomeContent(
                 }
 
                 is HomeUiState.Vazio -> {
+                    val streakState = if (state.streakDias == 0) {
+                        CheckInUiState.Vazio(nomeUsuario = state.nomeUsuario)
+                    } else {
+                        CheckInUiState.Sucesso(nomeUsuario = state.nomeUsuario, streakDias = state.streakDias)
+                    }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -133,13 +143,7 @@ fun HomeContent(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         item {
-                            StreakHeader(
-                                state = CheckInUiState(
-                                    carregando = false,
-                                    nomeUsuario = state.nomeUsuario,
-                                    streakDias = state.streakDias,
-                                ),
-                            )
+                            StreakHeader(state = streakState)
                         }
                         state.avisoCache?.let { aviso ->
                             item { AvisoHomeBanner(aviso) }
@@ -185,6 +189,11 @@ fun HomeContent(
                 }
 
                 is HomeUiState.Sucesso -> {
+                    val streakState = if (state.streakDias == 0) {
+                        CheckInUiState.Vazio(nomeUsuario = state.nomeUsuario)
+                    } else {
+                        CheckInUiState.Sucesso(nomeUsuario = state.nomeUsuario, streakDias = state.streakDias)
+                    }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -193,13 +202,7 @@ fun HomeContent(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         item {
-                            StreakHeader(
-                                state = CheckInUiState(
-                                    carregando = false,
-                                    nomeUsuario = state.nomeUsuario,
-                                    streakDias = state.streakDias,
-                                ),
-                            )
+                            StreakHeader(state = streakState)
                         }
                         state.avisoCache?.let { aviso ->
                             item { AvisoHomeBanner(aviso) }

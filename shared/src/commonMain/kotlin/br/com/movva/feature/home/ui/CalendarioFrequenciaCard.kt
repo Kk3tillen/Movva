@@ -95,7 +95,12 @@ fun CalendarioFrequenciaCard(
                         .height(220.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(color = colors.primary)
+                    CircularProgressIndicator(
+                        color = colors.primary,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Carregando calendário de frequência"
+                        },
+                    )
                 }
             }
 

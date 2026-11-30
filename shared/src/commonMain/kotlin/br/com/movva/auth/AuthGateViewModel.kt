@@ -2,8 +2,10 @@ package br.com.movva.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import br.com.movva.auth.domain.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 sealed interface StartDestination {
@@ -17,7 +19,7 @@ class AuthGateViewModel(
 ) : ViewModel() {
 
     private val _destination = MutableStateFlow<StartDestination>(StartDestination.Loading)
-    val destination: StateFlow<StartDestination> = _destination
+    val destination: StateFlow<StartDestination> = _destination.asStateFlow()
 
     init {
         viewModelScope.launch {

@@ -1,7 +1,6 @@
 package br.com.movva.components.dieta.data
 
 import br.com.movva.components.dieta.domain.Dieta
-import br.com.movva.components.dieta.domain.ItemRefeicao
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
@@ -27,8 +26,8 @@ class DietaRemoteDataSourceImpl(
                 tipoRefeicao = dieta.tipoRefeicao,
                 descricao = dieta.descricao,
                 data = dieta.data,
-                itens = dieta.itens,
-                ultimaVezFeita = dieta.ultimaVezFeita
+                itens = dieta.itens.map { it.toDto() },
+                ultimaVezFeita = dieta.ultimaVezFeita,
             )
         )
     }
@@ -46,8 +45,8 @@ class DietaRemoteDataSourceImpl(
                     tipoRefeicao = it.tipoRefeicao,
                     descricao = it.descricao,
                     data = it.data,
-                    itens = it.itens,
-                    ultimaVezFeita = it.ultimaVezFeita
+                    itens = it.itens.map { item -> item.toDomain() },
+                    ultimaVezFeita = it.ultimaVezFeita,
                 )
             }
 
@@ -72,6 +71,6 @@ private data class DietaDto(
     @SerialName("tipo_refeicao") val tipoRefeicao: String,
     val descricao: String,
     val data: String,
-    val itens: List<ItemRefeicao> = emptyList(),
-    @SerialName("ultima_vez_feita") val ultimaVezFeita: String? = null
+    val itens: List<ItemRefeicaoDto> = emptyList(),
+    @SerialName("ultima_vez_feita") val ultimaVezFeita: String? = null,
 )

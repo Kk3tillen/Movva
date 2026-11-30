@@ -22,6 +22,7 @@ import br.com.movva.components.treino.domain.Treino
 import br.com.movva.components.treino.domain.formatarData
 import br.com.movva.core.theme.MovvaTheme
 import br.com.movva.core.theme.VerdeConcluido
+import br.com.movva.core.ui.Selo
 
 @Composable
 fun TreinoItem(

@@ -1,19 +1,19 @@
 package br.com.movva.feature.home
 
-import br.com.movva.auth.AuthRepository
-import br.com.movva.auth.LoggedInUser
-import br.com.movva.components.dieta.data.DietaRepository
-import br.com.movva.components.dieta.data.DietasResultado
+import br.com.movva.auth.domain.AuthRepository
+import br.com.movva.auth.domain.LoggedInUser
 import br.com.movva.components.dieta.domain.Dieta
+import br.com.movva.components.dieta.domain.DietaRepository
+import br.com.movva.components.dieta.domain.DietasResultado
 import br.com.movva.components.dieta.domain.ItemRefeicao
-import br.com.movva.components.treino.data.TreinoRepository
-import br.com.movva.components.treino.data.TreinosResultado
 import br.com.movva.components.treino.domain.Exercicio
 import br.com.movva.components.treino.domain.Treino
 import br.com.movva.components.treino.domain.TreinoDetalhe
-import br.com.movva.feature.checkin.data.CheckInRepository
-import br.com.movva.feature.checkin.data.CheckInsMesResultado
+import br.com.movva.components.treino.domain.TreinoRepository
+import br.com.movva.components.treino.domain.TreinosResultado
 import br.com.movva.feature.checkin.domain.CheckIn
+import br.com.movva.feature.checkin.domain.CheckInRepository
+import br.com.movva.feature.checkin.domain.CheckInsMesResultado
 import br.com.movva.feature.home.ui.CalendarioUiState
 import br.com.movva.feature.home.ui.HomeUiState
 import br.com.movva.feature.home.ui.HomeViewModel
