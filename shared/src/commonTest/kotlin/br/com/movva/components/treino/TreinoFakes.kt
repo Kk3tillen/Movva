@@ -80,6 +80,7 @@ class FakeTreinoLocalDataSource : TreinoLocalDataSource {
 
 class FakeTreinoRemoteDataSource(
     var falharAoEnviar: Boolean = false,
+    var falharAoLer: Boolean = false,
 ) : TreinoRemoteDataSource {
     val inseridos = mutableListOf<Treino>()
     val exerciciosEnviados = mutableListOf<ExercicioDoTreino>()
@@ -90,21 +91,28 @@ class FakeTreinoRemoteDataSource(
         inseridos.add(treino)
     }
 
-    override suspend fun getTreinos(userId: String): List<Treino> = inseridos.toList()
+    override suspend fun getTreinos(userId: String): List<Treino> {
+        if (falharAoLer) throw RuntimeException("sem conexão")
+        return inseridos.toList()
+    }
 
     override suspend fun upsertExercicios(userId: String, exercicios: List<ExercicioDoTreino>) {
         if (falharAoEnviar) throw RuntimeException("sem conexão")
         exerciciosEnviados.addAll(exercicios)
     }
 
-    override suspend fun getExercicios(treinoId: String): List<Exercicio> =
-        exerciciosEnviados.filter { it.treinoId == treinoId }.map { it.exercicio }
+    override suspend fun getExercicios(treinoId: String): List<Exercicio> {
+        if (falharAoLer) throw RuntimeException("sem conexão")
+        return exerciciosEnviados.filter { it.treinoId == treinoId }.map { it.exercicio }
+    }
 
     override suspend fun upsertExecucao(userId: String, execucao: ExecucaoTreino) {
         if (falharAoEnviar) throw RuntimeException("sem conexão")
         execucoesEnviadas.add(execucao)
     }
 
-    override suspend fun getExecucoes(userId: String): List<ExecucaoTreino> =
-        execucoesEnviadas.toList()
+    override suspend fun getExecucoes(userId: String): List<ExecucaoTreino> {
+        if (falharAoLer) throw RuntimeException("sem conexão")
+        return execucoesEnviadas.toList()
+    }
 }

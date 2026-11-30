@@ -8,6 +8,7 @@ import br.com.movva.auth.domain.InvalidCredentialsException
 import br.com.movva.components.dieta.domain.CatalogoAlimentos
 import br.com.movva.components.dieta.domain.Dieta
 import br.com.movva.components.dieta.domain.DietasResultado
+import br.com.movva.components.dieta.domain.TipoRefeicao
 import br.com.movva.components.dieta.ui.DietaViewModel
 import br.com.movva.components.dieta.ui.DietasUiState
 import br.com.movva.components.dieta.ui.RegistrarRefeicaoArgs
@@ -30,6 +31,13 @@ import br.com.movva.fakes.FakeCheckInRepository
 import br.com.movva.fakes.FakeDietaRepository
 import br.com.movva.fakes.FakePerfilRepository
 import br.com.movva.fakes.FakeTreinoRepository
+import br.com.movva.feature.checkin.domain.CheckIn
+import br.com.movva.feature.checkin.domain.CheckInsMesResultado
+import br.com.movva.feature.checkin.ui.CheckInUiState
+import br.com.movva.feature.checkin.ui.CheckInViewModel
+import br.com.movva.feature.home.ui.CalendarioUiState
+import br.com.movva.feature.home.ui.HomeUiState
+import br.com.movva.feature.home.ui.HomeViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -43,6 +51,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -372,6 +382,257 @@ class ViewModelsTurbineTest {
             assertIs<RegistrarRefeicaoUiState.Carregando>(awaitItem())
             val dados = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
             assertEquals(1, dados.itens.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // 10) TreinoViewModel (formulário NovoTreino): validação, erro mantendo dados e salvamento com sucesso
+    @Test
+    fun treinoViewModel_salvarValidaErrosTrataFalhaESalvaComSucesso() = runTest(testDispatcher) {
+        val repo = FakeTreinoRepository(
+            erroSalvar = "Sem conexão com o servidor",
+            atrasoMs = 60L,
+        )
+        val vm = TreinoViewModel(repo)
+
+        vm.formState.test {
+            assertEquals("", awaitItem().form.nome)
+
+            // Adiciona exercício em branco e tenta salvar -> erros de validação
+            vm.onAdicionarExercicio()
+            val comExercicio = awaitItem()
+            assertEquals(1, comExercicio.form.exercicios.size)
+
+            vm.salvar()
+            val comErros = awaitItem()
+            assertTrue(comErros.erros.temErro)
+            assertNotNull(comErros.erros.nome)
+            assertNotNull(comErros.erros.tipo)
+
+            // Preenche dados válidos
+            vm.onNomeChange("Treino A")
+            awaitItem()
+            vm.onTipoChange("Musculação")
+            awaitItem()
+            val exAtual = comErros.form.exercicios.first().copy(nome = "Supino reto")
+            vm.onExercicioChange(exAtual)
+            awaitItem()
+
+            // Falha ao salvar mantém o formulário preenchido e exibe erroGeral
+            vm.salvar()
+            assertTrue(awaitItem().salvando)
+            val aposFalha = awaitItem()
+            assertFalse(aposFalha.salvando)
+            assertEquals("Sem conexão com o servidor", aposFalha.erroGeral)
+            assertEquals("Treino A", aposFalha.form.nome)
+
+            // Limpa erro e salva com sucesso
+            repo.erroSalvar = null
+            vm.salvar()
+            assertTrue(awaitItem().salvando)
+            val salvo = awaitItem()
+            assertTrue(salvo.salvo)
+            assertEquals(1, repo.treinosSalvos.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // 11) RegistrarRefeicaoViewModel: adicionar item, erro mantendo dados, conflito e criação
+    @Test
+    fun registrarRefeicaoViewModel_adicionaItemTrataConflitoEErroAoSalvar() = runTest(testDispatcher) {
+        val arroz = CatalogoAlimentos.porId("arroz-branco")!!
+        val existente = Dieta(
+            id = "d-hoje",
+            tipoRefeicao = "Almoço",
+            descricao = "Arroz branco cozido",
+            data = "2026-10-16",
+            itens = listOf(arroz.item(100.0, null)),
+        )
+        val repo = FakeDietaRepository(
+            refeicaoDeHojePorTipo = mutableMapOf("Almoço" to existente),
+            erroSalvar = "Falha de conexão",
+            atrasoMs = 50L,
+        )
+        val vm = RegistrarRefeicaoViewModel(
+            args = RegistrarRefeicaoArgs(tipoInicial = TipoRefeicao.ALMOCO),
+            dietaRepository = repo,
+        )
+
+        vm.uiState.test {
+            val inicial = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
+            assertTrue(inicial.sugestoes.isEmpty())
+
+            // Sugestões carregadas em init
+            val comSugestoes = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
+            assertTrue(comSugestoes.sugestoes.isNotEmpty())
+
+            // Seleciona alimento e confirma quantidade
+            vm.onAlimentoClick(arroz)
+            assertNotNull(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).edicao)
+
+            vm.onConfirmarQuantidade()
+            val comItem = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
+            assertNull(comItem.edicao)
+            assertEquals(1, comItem.itens.size)
+
+            // Salvar detecta conflito com refeição de hoje
+            vm.salvar()
+            val comConflito = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
+            assertEquals(existente.id, comConflito.conflito?.id)
+
+            // Somar falha no repositório -> mantém itens na tela e exibe erro
+            vm.onSomarAExistente()
+            assertNull(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).conflito)
+            assertTrue(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).salvando)
+            val aposErro = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
+            assertFalse(aposErro.salvando)
+            assertEquals("Falha de conexão", aposErro.erro)
+            assertEquals(1, aposErro.itens.size)
+
+            // Tenta novamente criando outra com sucesso
+            repo.erroSalvar = null
+            vm.salvar()
+            assertNotNull(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).conflito)
+
+            vm.onCriarOutra()
+            assertNull(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).conflito)
+            assertTrue(assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem()).salvando)
+            val salvo = assertIs<RegistrarRefeicaoUiState.Dados>(awaitItem())
+            assertEquals("Almoço registrado", salvo.mensagemSalvo)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // 12) LoginViewModel: cobre também erro de e-mail não confirmado e falha genérica
+    @Test
+    fun loginViewModel_cobreEmailNaoConfirmadoEErroGenerico() = runTest(testDispatcher) {
+        val authRepo = FakeAuthRepository(
+            erroLogin = RuntimeException("Email not confirmed"),
+            atrasoMs = 50L,
+        )
+        val vm = LoginViewModel(authRepo)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onEmailChanged("ana@movva.com")
+            awaitItem()
+            vm.onPasswordChanged("123456")
+            awaitItem()
+
+            vm.login {}
+            assertTrue(awaitItem().isLoading)
+            assertEquals("Confirme seu e-mail antes de entrar", awaitItem().errorMessage)
+
+            authRepo.erroLogin = IllegalStateException("Erro inesperado 500")
+            vm.login {}
+            assertTrue(awaitItem().isLoading)
+            assertEquals("Não foi possível entrar. Tente novamente", awaitItem().errorMessage)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // 13) HomeViewModel: Carregando -> Erro -> tentar de novo -> Vazio -> Sucesso -> calendário e avisoCache
+    @Test
+    fun homeViewModel_transicoesCompletasCalendarioEAvisoCache() = runTest(testDispatcher) {
+        val authRepo = FakeAuthRepository(atrasoMs = 40L)
+        val checkInRepo = FakeCheckInRepository(streak = 0, checkInHoje = null, atrasoMs = 40L)
+        val treinoRepo = FakeTreinoRepository(
+            resultadoLista = TreinosResultado.Erro("Falha de conexão"),
+            atrasoMs = 40L,
+        )
+        val dietaRepo = FakeDietaRepository(
+            resultadoLista = DietasResultado.Erro("Falha de conexão"),
+            atrasoMs = 40L,
+        )
+        val vm = HomeViewModel(
+            authRepository = authRepo,
+            checkInRepository = checkInRepo,
+            treinoRepository = treinoRepo,
+            dietaRepository = dietaRepo,
+            hojeProvider = { "2026-10-16" },
+        )
+
+        vm.uiState.test {
+            assertIs<HomeUiState.Carregando>(awaitItem())
+
+            // 1) Falha -> Erro
+            vm.carregar()
+            val erro = assertIs<HomeUiState.Erro>(awaitItem())
+            assertEquals("Falha de conexão", erro.mensagem)
+
+            // 2) Tentar novamente sem dados -> Vazio
+            treinoRepo.resultadoLista = TreinosResultado.Sucesso(emptyList())
+            dietaRepo.resultadoLista = DietasResultado.Sucesso(emptyList())
+            vm.carregar()
+            assertIs<HomeUiState.Carregando>(awaitItem())
+            assertIs<HomeUiState.Vazio>(awaitItem())
+
+            // 3) Com registros hoje -> Sucesso
+            checkInRepo.streak = 6
+            checkInRepo.checkInHoje = CheckIn("2026-10-16", treinoFeito = true, dietaSeguida = false)
+            checkInRepo.porMes[2026 to 10] = CheckInsMesResultado(listOf(checkInRepo.checkInHoje!!))
+            vm.carregar()
+            assertIs<HomeUiState.Carregando>(awaitItem())
+            val sucesso = assertIs<HomeUiState.Sucesso>(awaitItem())
+            assertEquals(6, sucesso.streakDias)
+            assertTrue(sucesso.treinoHoje.feitoHoje)
+
+            // 4) Troca de mês com falha de rede -> CalendarioUiState.Erro
+            checkInRepo.porMes[2026 to 9] = CheckInsMesResultado(
+                checkIns = emptyList(),
+                cacheDesatualizado = true,
+                erroRede = "Sem conexão ao carregar mês",
+            )
+            vm.mesAnterior()
+            val calCarregando = assertIs<HomeUiState.Sucesso>(awaitItem()).calendario
+            assertIs<CalendarioUiState.Carregando>(calCarregando)
+            val calErro = assertIs<HomeUiState.Sucesso>(awaitItem()).calendario
+            assertIs<CalendarioUiState.Erro>(calErro)
+            assertEquals("Sem conexão ao carregar mês", calErro.mensagem)
+
+            // 5) Recarrega mês com cache offline -> CalendarioUiState.Sucesso com avisoCache
+            checkInRepo.porMes[2026 to 9] = CheckInsMesResultado(
+                checkIns = listOf(CheckIn("2026-09-15", treinoFeito = true, dietaSeguida = true)),
+                cacheDesatualizado = true,
+                erroRede = "Exibindo dados em cache.",
+            )
+            vm.recarregarCalendario()
+            assertIs<CalendarioUiState.Carregando>(assertIs<HomeUiState.Sucesso>(awaitItem()).calendario)
+            val comAviso = assertIs<HomeUiState.Sucesso>(awaitItem())
+            assertIs<CalendarioUiState.Sucesso>(comAviso.calendario)
+            assertEquals("Exibindo dados em cache.", comAviso.avisoCache)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // 14) CheckInViewModel: Carregando -> Erro -> tentar de novo -> Vazio -> Sucesso
+    @Test
+    fun checkInViewModel_carregandoErroTentarDeNovoVazioESucesso() = runTest(testDispatcher) {
+        val authRepo = FakeAuthRepository(atrasoMs = 40L)
+        val checkInRepo = FakeCheckInRepository(
+            streak = 0,
+            erroLeitura = "Erro ao buscar sequência",
+            atrasoMs = 40L,
+        )
+        val vm = CheckInViewModel(checkInRepo, authRepo)
+
+        vm.uiState.test {
+            assertIs<CheckInUiState.Carregando>(awaitItem())
+            val erro = assertIs<CheckInUiState.Erro>(awaitItem())
+            assertEquals("Erro ao buscar sequência", erro.mensagem)
+
+            // Tentar novamente com streak 0 -> Vazio
+            checkInRepo.erroLeitura = null
+            vm.carregar()
+            assertIs<CheckInUiState.Carregando>(awaitItem())
+            assertIs<CheckInUiState.Vazio>(awaitItem())
+
+            // Tentar novamente com streak > 0 -> Sucesso
+            checkInRepo.streak = 4
+            vm.carregar()
+            assertIs<CheckInUiState.Carregando>(awaitItem())
+            val sucesso = assertIs<CheckInUiState.Sucesso>(awaitItem())
+            assertEquals(4, sucesso.streakDias)
             cancelAndIgnoreRemainingEvents()
         }
     }

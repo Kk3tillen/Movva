@@ -7,6 +7,7 @@ import br.com.movva.feature.checkin.domain.CheckIn
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -185,5 +186,57 @@ class CheckInRepositoryTest {
         val repositorio = CheckInRepositoryImpl(remoto, local, FakeAuthRepository())
 
         assertEquals(2, repositorio.getStreakAtual())
+    }
+
+    @Test
+    fun getCheckInsDoMes_comConexao_salvaNoCacheERetornaAtualizado() = runTest {
+        val local = FakeCheckInLocalDataSource()
+        val remoto = FakeCheckInRemoteDataSource()
+        val hoje = dataDeHojeIso()
+        val partes = hoje.split("-")
+        val ano = partes[0].toInt()
+        val mes = partes[1].toInt()
+        remoto.semear("user-1", CheckIn(data = hoje, treinoFeito = true, dietaSeguida = false))
+        val repositorio = CheckInRepositoryImpl(remoto, local, FakeAuthRepository())
+
+        val resultado = repositorio.getCheckInsDoMes(ano, mes)
+
+        assertFalse(resultado.cacheDesatualizado)
+        assertNull(resultado.erroRede)
+        assertEquals(1, resultado.checkIns.size)
+        assertNotNull(local.getCheckInDoDia("user-1", hoje))
+    }
+
+    @Test
+    fun getCheckInsDoMes_semConexaoComCache_devolveCacheMarcadoComoDesatualizado() = runTest {
+        val local = FakeCheckInLocalDataSource()
+        val remoto = FakeCheckInRemoteDataSource(falharAoLer = true)
+        val hoje = dataDeHojeIso()
+        val partes = hoje.split("-")
+        val ano = partes[0].toInt()
+        val mes = partes[1].toInt()
+        local.salvar("user-1", CheckIn(data = hoje, treinoFeito = false, dietaSeguida = true), sincronizado = true)
+        val repositorio = CheckInRepositoryImpl(remoto, local, FakeAuthRepository())
+
+        val resultado = repositorio.getCheckInsDoMes(ano, mes)
+
+        assertTrue(resultado.cacheDesatualizado)
+        assertNotNull(resultado.erroRede)
+        assertEquals(1, resultado.checkIns.size)
+        assertTrue(resultado.checkIns.first().dietaSeguida)
+    }
+
+    @Test
+    fun getCheckInsDoMes_foraDaJanelaRecente_semConexaoComCache_devolveErroRede() = runTest {
+        val local = FakeCheckInLocalDataSource()
+        val remoto = FakeCheckInRemoteDataSource(falharAoLer = true)
+        local.salvar("user-1", CheckIn(data = "2020-01-10", treinoFeito = true, dietaSeguida = true), sincronizado = true)
+        val repositorio = CheckInRepositoryImpl(remoto, local, FakeAuthRepository())
+
+        val resultado = repositorio.getCheckInsDoMes(2020, 1)
+
+        assertTrue(resultado.cacheDesatualizado)
+        assertNotNull(resultado.erroRede)
+        assertEquals(1, resultado.checkIns.size)
     }
 }
